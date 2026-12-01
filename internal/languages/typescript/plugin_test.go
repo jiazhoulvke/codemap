@@ -2,8 +2,10 @@ package typescript
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -96,5 +98,53 @@ func TestStripJSONCommentsKeepsPaths(t *testing.T) {
 	}
 	if strings.Contains(got, "comment") || strings.Contains(got, "block") {
 		t.Fatalf("comments not stripped: %q", got)
+	}
+}
+
+func TestMalformedTSConfigWarns(t *testing.T) {
+	orig := warnf
+	defer func() { warnf = orig }()
+	var warnings []string
+	warnf = func(format string, args ...any) {
+		warnings = append(warnings, fmt.Sprintf(format, args...))
+	}
+
+	root := t.TempDir()
+	writeFile(t, root, "tsconfig.json", `{ "compilerOptions": }`) // malformed
+	writeFile(t, root, "a.ts", `export const A = 1;`)
+
+	configs, err := discoverProjects(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(configs) != 0 {
+		t.Fatalf("malformed config should be skipped, got %d", len(configs))
+	}
+	if len(warnings) == 0 || !strings.Contains(warnings[0], "tsconfig.json") {
+		t.Fatalf("expected warning about malformed tsconfig, got %v", warnings)
+	}
+}
+
+func TestAppendRemainingCap(t *testing.T) {
+	refs := make([]core.Reference, 600)
+	for i := range refs {
+		refs[i].ToSymbolID = strconv.Itoa(i)
+	}
+	kept := []core.Reference{refs[0], refs[1]} // two checked/kept refs
+
+	got := appendRemaining(kept, refs, 500)
+	if len(got) != 2+(600-500) {
+		t.Fatalf("got %d refs, want %d", len(got), 2+100)
+	}
+	// No duplicates of the first 500; the tail starts at index 500.
+	seen := map[string]bool{}
+	for _, r := range got {
+		if seen[r.ToSymbolID] {
+			t.Fatalf("duplicate ref %s", r.ToSymbolID)
+		}
+		seen[r.ToSymbolID] = true
+	}
+	if !seen["500"] || !seen["599"] || seen["499"] {
+		t.Fatalf("wrong tail retained: 499=%t 500=%t 599=%t", seen["499"], seen["500"], seen["599"])
 	}
 }

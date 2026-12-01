@@ -189,3 +189,64 @@ func TestDepDepthOf(t *testing.T) {
 		t.Fatalf("explicit 5 gave %d", got)
 	}
 }
+
+func TestLoadLanguageBackwardCompat(t *testing.T) {
+	dir := t.TempDir()
+	old, _ := os.Getwd()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(old)
+
+	t.Setenv("CODEMAP_LANGUAGE", "")
+	t.Setenv("CODEMAP_PLUGIN", "")
+
+	// Old YAML key.
+	if err := os.WriteFile(filepath.Join(dir, ".codemap.yaml"), []byte("plugin: typescript\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Language != "typescript" {
+		t.Fatalf("yaml plugin fallback gave %q", cfg.Language)
+	}
+
+	// Old env var (no config file).
+	if err := os.Remove(filepath.Join(dir, ".codemap.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CODEMAP_PLUGIN", "typescript")
+	cfg, err = Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Language != "typescript" {
+		t.Fatalf("env CODEMAP_PLUGIN fallback gave %q", cfg.Language)
+	}
+
+	// New key takes precedence over old.
+	flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	flags.String("language", "go", "")
+	flags.String("plugin", "go", "")
+	if err := flags.Parse([]string{"--language=go"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(flags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Language != "go" {
+		t.Fatalf("--language should win over CODEMAP_PLUGIN, got %q", cfg.Language)
+	}
+}
+
+func TestLanguageOf(t *testing.T) {
+	if got := LanguageOf(&Config{}); got != "go" {
+		t.Fatalf("zero Config gave %q, want go", got)
+	}
+	if got := LanguageOf(&Config{Language: "typescript"}); got != "typescript" {
+		t.Fatalf("explicit language gave %q", got)
+	}
+}
