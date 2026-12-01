@@ -1,0 +1,10 @@
+{
+  "clients": {
+    "codemap": {
+      "enabled": true,
+      "command": ["/abs/path/to/codemap-lsp"],
+      "selector": "source.go",
+      "schemes": ["file"]
+    }
+  }
+}

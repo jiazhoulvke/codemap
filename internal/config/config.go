@@ -1,0 +1,110 @@
+// Package config loads settings with priority: flag > env > yaml > default.
+package config
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/spf13/pflag"
+	"github.com/spf13/viper"
+)
+
+// Config holds all runtime settings used by the CLI commands.
+type Config struct {
+	Root          string
+	IndexPath     string
+	BuildTags     string
+	Jobs          int
+	CaseSensitive bool
+	Fuzzy         bool
+	Regex         bool
+	Kind          string
+	Limit         int
+	JSON          bool
+	Full          bool
+	IndexDeps     bool
+}
+
+func setDefaults(v *viper.Viper) {
+	v.SetDefault("root", ".")
+	v.SetDefault("index_path", ".codemap/index.db")
+	v.SetDefault("build_tags", "")
+	v.SetDefault("jobs", 0)
+	v.SetDefault("case_sensitive", false)
+	v.SetDefault("fuzzy", false)
+	v.SetDefault("regex", false)
+	v.SetDefault("kind", "")
+	v.SetDefault("limit", 100)
+	v.SetDefault("json", false)
+	v.SetDefault("full", false)
+	v.SetDefault("index_deps", true)
+}
+
+// Load reads configuration from .codemap.yaml, CODEMAP_* environment
+// variables and command line flags. Explicitly changed flags win over env,
+// which wins over the config file, which wins over defaults.
+func Load(flags *pflag.FlagSet) (*Config, error) {
+	v := viper.New()
+	v.SetConfigName(".codemap")
+	v.SetConfigType("yaml")
+	v.AddConfigPath(".")
+	v.SetEnvPrefix("CODEMAP")
+	v.AutomaticEnv()
+	v.SetEnvKeyReplacer(strings.NewReplacer("-", "_"))
+	setDefaults(v)
+
+	if flags != nil {
+		flags.VisitAll(func(f *pflag.Flag) {
+			key := strings.ReplaceAll(f.Name, "-", "_")
+			_ = v.BindPFlag(key, f)
+		})
+	}
+
+	if err := v.ReadInConfig(); err != nil {
+		if _, notFound := err.(viper.ConfigFileNotFoundError); !notFound {
+			return nil, err
+		}
+	}
+
+	cfg := &Config{
+		Root:          v.GetString("root"),
+		IndexPath:     v.GetString("index_path"),
+		BuildTags:     v.GetString("build_tags"),
+		Jobs:          v.GetInt("jobs"),
+		CaseSensitive: v.GetBool("case_sensitive"),
+		Fuzzy:         v.GetBool("fuzzy"),
+		Regex:         v.GetBool("regex"),
+		Kind:          v.GetString("kind"),
+		Limit:         v.GetInt("limit"),
+		JSON:          v.GetBool("json"),
+		Full:          v.GetBool("full"),
+		IndexDeps:     v.GetBool("index_deps"),
+	}
+	// --no-index-deps is the explicit inverse of --index-deps. When supplied
+	// it always wins: --no-index-deps=true disables deps and
+	// --no-index-deps=false re-enables them even if a config file said false.
+	if flags != nil {
+		noFlag := flags.Lookup("no-index-deps")
+		yesFlag := flags.Lookup("index-deps")
+		if noFlag != nil && noFlag.Changed {
+			no, err := flags.GetBool("no-index-deps")
+			if err != nil {
+				return nil, err
+			}
+			// Both flags explicitly set with contradictory values is a user
+			// error; fail fast rather than silently picking one.
+			if yesFlag != nil && yesFlag.Changed {
+				yes, err := flags.GetBool("index-deps")
+				if err != nil {
+					return nil, err
+				}
+				if yes == no {
+					return nil, fmt.Errorf("--index-deps=%t (deps=%t) conflicts with --no-index-deps=%t (deps=%t)",
+						yes, yes, no, !no)
+				}
+			}
+			cfg.IndexDeps = !no
+		}
+	}
+	return cfg, nil
+}

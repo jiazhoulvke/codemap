@@ -1,0 +1,44 @@
+{
+  "name": "codemap-lsp-vscode",
+  "displayName": "codemap-lsp",
+  "description": "Lightweight read-only semantic navigation backed by a prebuilt codemap index",
+  "version": "0.1.0",
+  "publisher": "codemap",
+  "license": "BSD-3-Clause",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:go"
+  ],
+  "contributes": {
+    "configuration": {
+      "title": "codemap-lsp",
+      "properties": {
+        "codemap.languageServer.path": {
+          "type": "string",
+          "default": "codemap-lsp",
+          "description": "Absolute path to the codemap-lsp binary."
+        },
+        "codemap.languageServer.arguments": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Arguments passed to codemap-lsp."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.90.0",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  }
+}

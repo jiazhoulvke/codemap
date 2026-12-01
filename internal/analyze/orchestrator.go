@@ -1,0 +1,229 @@
+// Package analyze orchestrates indexing without depending on any concrete
+// language plugin type.
+package analyze
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"time"
+
+	"github.com/jiazhoulvke/codemap/internal/config"
+	"github.com/jiazhoulvke/codemap/internal/core"
+	"github.com/jiazhoulvke/codemap/internal/incremental"
+	"github.com/jiazhoulvke/codemap/internal/storage"
+)
+
+const toolVersion = "0.1.0"
+
+func currentConfig(cfg *config.Config) map[string]string {
+	return map[string]string{
+		"tool_version": toolVersion,
+		"go_version":   runtime.Version(),
+		"build_tags":   cfg.BuildTags,
+		"plugin":       "go",
+		"index_deps":   strconv.FormatBool(cfg.IndexDeps),
+		// indexed_root lets consumers (e.g. codemap-lsp) verify that their
+		// workspace root matches the one used at index time (§6.6).
+		"indexed_root": filepath.ToSlash(cfg.Root),
+	}
+}
+
+func writeConfigMeta(db *sql.DB, values map[string]string) error {
+	for k, v := range values {
+		if err := storage.SetMeta(db, k, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RunIndex performs a full or incremental index depending on the stored state.
+func RunIndex(ctx context.Context, cfg *config.Config) error {
+	db, err := storage.Open(cfg.IndexPath, false)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := storage.Migrate(db); err != nil {
+		return err
+	}
+
+	var packageCount int
+	if err := db.QueryRow(`SELECT count(*) FROM packages`).Scan(&packageCount); err != nil {
+		return err
+	}
+	if packageCount == 0 || cfg.Full {
+		return fullIndex(ctx, cfg, db)
+	}
+
+	detector := incremental.New(cfg.Root, db)
+	changes, err := detector.Scan()
+	if err != nil {
+		return err
+	}
+	configChanged, err := incremental.ConfigChanged(db, currentConfig(cfg))
+	if err != nil {
+		return err
+	}
+	if configChanged || incremental.IsManifestChange(changes) {
+		// go.mod/go.work or tool configuration changed: full rebuild with
+		// a complete path reconciliation that removes ghost entries.
+		return fullIndex(ctx, cfg, db)
+	}
+	return incrementalIndex(ctx, cfg, db, changes)
+}
+
+func fullIndex(ctx context.Context, cfg *config.Config, db *sql.DB) error {
+	plugin, err := selectPlugin()
+	if err != nil {
+		return err
+	}
+	req := core.IndexRequest{
+		Root: cfg.Root,
+		Pkgs: nil, // full index uses ./...
+		Config: map[string]string{
+			"build_tags": cfg.BuildTags,
+			"index_deps": strconv.FormatBool(cfg.IndexDeps),
+			"jobs":       strconv.Itoa(cfg.Jobs),
+		},
+	}
+	result, err := plugin.Index(ctx, req)
+	if err != nil {
+		return fmt.Errorf("analyze: plugin %s: %w", plugin.Name(), err)
+	}
+	keep := make([]string, 0, len(result.Packages))
+	for _, pkg := range result.Packages {
+		keep = append(keep, pkg.PkgPath)
+	}
+	// A full rebuild is authoritative: remove ghost entries for packages that
+	// no longer exist before writing the current result.
+	if err := storage.PrunePackages(db, keep); err != nil {
+		return err
+	}
+	started := time.Now().UnixNano()
+	if err := storage.WritePackages(db, result.Packages, cfg.Root, started); err != nil {
+		return err
+	}
+	if err := incremental.RecordManifests(db, cfg.Root); err != nil {
+		return err
+	}
+	return writeConfigMeta(db, currentConfig(cfg))
+}
+
+func incrementalIndex(ctx context.Context, cfg *config.Config, db *sql.DB, changes []incremental.Change) error {
+	plugin, err := selectPlugin()
+	if err != nil {
+		return err
+	}
+
+	// Files deleted from disk remove their whole package.
+	deleted := make(map[string]bool)
+	for _, c := range changes {
+		if c.Kind != "deleted" {
+			continue
+		}
+		var pkg string
+		if err := db.QueryRow(`SELECT pkg_path FROM files WHERE path=?`, c.Path).Scan(&pkg); err == nil && pkg != "" {
+			deleted[pkg] = true
+		}
+	}
+	for pkg := range deleted {
+		if err := storage.DeletePackage(db, pkg); err != nil {
+			return err
+		}
+	}
+
+	affected, err := incremental.AffectedPackages(cfg.Root, db, changes)
+	if err != nil {
+		return err
+	}
+	queue := make([]string, 0, len(affected))
+	for _, pkg := range affected {
+		if !deleted[pkg] {
+			queue = append(queue, pkg)
+		}
+	}
+
+	started := time.Now().UnixNano()
+	visited := make(map[string]bool)
+	for len(queue) > 0 {
+		pkg := queue[0]
+		queue = queue[1:]
+		if visited[pkg] {
+			continue
+		}
+		visited[pkg] = true
+
+		req := core.IndexRequest{
+			Root: cfg.Root,
+			Pkgs: []string{pkg}, // targeted load; never ./...
+			Config: map[string]string{
+				"build_tags": cfg.BuildTags,
+				"index_deps": strconv.FormatBool(cfg.IndexDeps),
+				"skip_deps":  "true", // dependency data is already in the DB
+				"jobs":       strconv.Itoa(cfg.Jobs),
+			},
+		}
+		result, err := plugin.Index(ctx, req)
+		if err != nil {
+			continue // tolerate broken packages; keep the previous index
+		}
+		var indexed *core.PackageIndex
+		for i := range result.Packages {
+			if result.Packages[i].PkgPath == pkg {
+				indexed = &result.Packages[i]
+				break
+			}
+		}
+		if indexed == nil {
+			continue
+		}
+
+		var oldHash string
+		_ = db.QueryRow(`SELECT export_hash FROM packages WHERE pkg_path=?`, pkg).Scan(&oldHash)
+		if err := storage.WritePackages(db, []core.PackageIndex{*indexed}, cfg.Root, started); err != nil {
+			return err
+		}
+		if oldHash != indexed.Summary.ExportHash {
+			importers, err := incremental.FindImporters(db, pkg)
+			if err != nil {
+				return err
+			}
+			for _, imp := range importers {
+				if !visited[imp] {
+					queue = append(queue, imp)
+				}
+			}
+		}
+	}
+
+	// Even when no package was reindexed, commit the new watermark.
+	if err := storage.WritePackages(db, nil, cfg.Root, started); err != nil {
+		return err
+	}
+	return writeConfigMeta(db, currentConfig(cfg))
+}
+
+func selectPlugin() (core.LanguagePlugin, error) {
+	plugins := core.All()
+	if len(plugins) == 0 {
+		return nil, fmt.Errorf("analyze: no language plugin registered")
+	}
+	// v1 registers exactly one plugin (Go). A future multi-plugin dispatcher
+	// can select by file extension without changing this package's contract.
+	return plugins[0], nil
+}
+
+// IndexStartedAt returns the stored high-water mark for diagnostics.
+func IndexStartedAt(db *sql.DB) int64 {
+	value, err := storage.GetMeta(db, "index_started_at")
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.ParseInt(value, 10, 64)
+	return n
+}

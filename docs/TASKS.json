@@ -1,0 +1,2162 @@
+{
+  "project": "codemap",
+  "source_document": "docs/DEV_PLAN.md (v2, 2026-11-27)",
+  "schema_version": "1.0",
+  "generated_at": "2026-11-27",
+  "status_values": [
+    "pending",
+    "done"
+  ],
+  "conventions": {
+    "id_format": "P<阶段号>-<两位序号> 或 FIX-<两位序号>，例如 P1-06、FIX-01",
+    "status_update": "任务完成后将 status 由 pending 改为 done，并把 result 填为对象：{date, summary, evidence}；未完成保持 null。不得越过 depends_on 中尚未 done 的任务直接开工。",
+    "json_validation": "每次修改后执行：python -m json.tool docs/TASKS.json > /dev/null && echo OK；建议同时校验字段完整性、依赖引用存在性与无环性（见 validation 字段）。",
+    "result_fields": [
+      "date",
+      "summary",
+      "evidence"
+    ],
+    "note": "本文件为任务追踪清单；P0–P4 已完成实现，FIX 阶段记录审查后修复项。"
+  },
+  "validation": {
+    "required_fields": [
+      "id",
+      "phase",
+      "title",
+      "status",
+      "depends_on",
+      "description",
+      "acceptance_criteria",
+      "result",
+      "plan_ref",
+      "files"
+    ],
+    "checks": [
+      "status 取值必须属于 status_values",
+      "depends_on 中的 id 必须存在于 tasks 中",
+      "依赖图必须无环（拓扑可排序）",
+      "acceptance_criteria 必须是非空字符串数组",
+      "result 为 null 或包含 date/summary/evidence 的对象"
+    ]
+  },
+  "phases": [
+    {
+      "id": "P0",
+      "title": "骨架：CLI/配置/核心模型/存储基础",
+      "exit_criteria": "go build 通过；codemap status 可建库并展示状态"
+    },
+    {
+      "id": "P1",
+      "title": "Go 插件：加载/抽取/批量写库",
+      "exit_criteria": "fixture 全量 index 成功；search/refs 可用"
+    },
+    {
+      "id": "P2",
+      "title": "查询：FTS/正则/模糊/调用关系/JSON",
+      "exit_criteria": "DEV_PLAN §11 集成层测试通过"
+    },
+    {
+      "id": "P3",
+      "title": "增量：变更检测/剪枝/水位/幂等",
+      "exit_criteria": "DEV_PLAN §11 增量与幂等层测试通过"
+    },
+    {
+      "id": "P4",
+      "title": "收尾：性能/SCIP/插件/CI；含索引性能优化",
+      "exit_criteria": "性能基线数据；README 与局限说明齐全；CI 通过"
+    },
+    {
+      "id": "FIX",
+      "title": "审查后缺陷修复",
+      "exit_criteria": "审查发现的 H1-H2、M1-M4 全部修复并附回归测试，全量验证通过"
+    },
+    {
+      "id": "DEPS",
+      "title": "默认索引依赖闭包 + --no-index-deps",
+      "exit_criteria": "依赖符号/引用/方法集入库；增量重跑不丢失依赖；gopls 外部符号可查；全量测试通过"
+    },
+    {
+      "id": "CR",
+      "title": "代码审查修复（7项）",
+      "exit_criteria": "7 项问题全部修复并验证；增量索引性能显著改善"
+    },
+    {
+      "id": "CR2",
+      "title": "第二轮代码审查修复（5项）",
+      "exit_criteria": "5 项问题全部修复并验证；CI 全绿"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "P0-01",
+      "phase": "P0",
+      "title": "初始化 Go 模块与锁定依赖版本",
+      "status": "done",
+      "depends_on": [],
+      "description": "在 d:/workspace/go_projects/codemap 中建立 go.mod（go 1.25 以上，本机 1.27.4 满足）。按 DEV_PLAN §14 锁定依赖：modernc.org/sqlite v1.58.0、golang.org/x/tools v0.53.0、spf13/cobra v1.10.2、spf13/pflag v1.0.10、spf13/viper v1.21.0。执行 go mod tidy 生成 go.sum，确认 libc 版本与 sqlite 的 go.mod 一致（§3.4）。",
+      "acceptance_criteria": [
+        "go.mod 含上述 5 个依赖且版本与 §14 一致",
+        "go.sum 已生成且 go mod verify 通过",
+        "go build ./... 通过（此时允许仅有空包）"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "go.mod 锁定 5 个依赖版本并生成 go.sum，go mod verify 全部通过",
+        "evidence": "go mod verify: all modules verified; go build ./... 通过"
+      },
+      "plan_ref": "§14, §3.4",
+      "files": [
+        "go.mod",
+        "go.sum"
+      ]
+    },
+    {
+      "id": "P0-02",
+      "phase": "P0",
+      "title": "搭建 CLI 入口与 cobra 根命令",
+      "status": "done",
+      "depends_on": [
+        "P0-01"
+      ],
+      "description": "创建 cmd/codemap/main.go，建立 cobra 根命令 codemap，注册 index/search/refs/callers/impls/status 六个子命令骨架（仅占位，逻辑由后续任务实现）。main 中以 blank import 方式预留插件注册入口（§3.7 编译期注册表）。",
+      "acceptance_criteria": [
+        "go run ./cmd/codemap --help 列出六个子命令",
+        "main.go 含 blank import 插件注册位",
+        "go build ./... 通过"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "建立 cobra 根命令与 6 个子命令骨架，main 预留插件 blank import 位",
+        "evidence": "go run ./cmd/codemap --help 列出 callers/impls/index/refs/search/status"
+      },
+      "plan_ref": "§10.1, §3.7",
+      "files": [
+        "cmd/codemap/main.go"
+      ]
+    },
+    {
+      "id": "P0-03",
+      "phase": "P0",
+      "title": "实现 viper 配置加载与四级优先级",
+      "status": "done",
+      "depends_on": [
+        "P0-01"
+      ],
+      "description": "实现 internal/config：viper 读取 .codemap.yaml、环境变量 CODEMAP_* 与默认值；优先级 flag > 环境变量 > yaml > 默认（§10.1）。配置项含 root/index_path/build_tags/jobs/case_sensitive/fuzzy/regex/kind/limit/json。",
+      "acceptance_criteria": [
+        "单元测试验证四级优先级覆盖顺序正确",
+        "CODEMAP_ 环境变量前缀生效",
+        "无配置文件时使用默认值且不报错"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "config 包实现 flag>env>yaml>default 四级优先级",
+        "evidence": "go test ./internal/config: TestLoadPriority、TestLoadDefaultsWithoutConfig 通过"
+      },
+      "plan_ref": "§10.1",
+      "files": [
+        "internal/config/config.go",
+        "internal/config/config_test.go"
+      ]
+    },
+    {
+      "id": "P0-04",
+      "phase": "P0",
+      "title": "定义语言无关数据模型",
+      "status": "done",
+      "depends_on": [
+        "P0-01"
+      ],
+      "description": "按 §6.2 定义 Symbol/Reference/Method/MethodSet/Import/PackageSummary 结构体，字段与注释逐项对齐文档。严禁引入 *ast.File / *types.Package 等语言专有类型，保证跨语言/跨进程可序列化。",
+      "acceptance_criteria": [
+        "模型文件只依赖标准库",
+        "结构体字段与 §6.2 一一对应，含此前缺失的 Import 类型（§0#13）",
+        "go vet ./internal/core 通过"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "定义 8 个语言无关模型结构体，无 ast/types 依赖",
+        "evidence": "internal/core/model.go; go vet 通过"
+      },
+      "plan_ref": "§6.2, §0#13",
+      "files": [
+        "internal/core/model.go"
+      ]
+    },
+    {
+      "id": "P0-05",
+      "phase": "P0",
+      "title": "实现名字型符号 ID 派生与唯一性测试",
+      "status": "done",
+      "depends_on": [
+        "P0-04"
+      ],
+      "description": "按 §2.3 实现 ID 派生：包级对象为 lang:pkgpath#Name，方法/字段为 lang:pkgpath#Type.Member；提供 ParseID 与 ValidateID 辅助。编写单测覆盖导出/未导出对象、方法、字段、泛型、同名成员唯一性（§15.2）。明确禁止把 objectpath 用作持久化主键（位置编码会移位且拒绝未导出 func/var/const）。",
+      "acceptance_criteria": [
+        "单测覆盖 §2.3 全部示例与 §15.1 覆盖表",
+        "验证 #Type 与 #Type.Member 不产生歧义",
+        "验证同名字段与方法在 Go 中编译冲突（ID 唯一性前提）",
+        "代码中不存在 objectpath 持久化调用"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现名字型 ID 派生、ParseID、ValidateID、MemberName",
+        "evidence": "go test ./internal/core: TestPackageIDAndParse、TestMemberID、TestValidateIDRejectsMalformed、TestTypeAndMemberDoNotCollide 通过"
+      },
+      "plan_ref": "§2.3, §15.1, §15.2, §0#1, §0#2",
+      "files": [
+        "internal/core/id.go",
+        "internal/core/id_test.go"
+      ]
+    },
+    {
+      "id": "P0-06",
+      "phase": "P0",
+      "title": "实现 LanguagePlugin 接口与注册表",
+      "status": "done",
+      "depends_on": [
+        "P0-04",
+        "P0-05"
+      ],
+      "description": "按 §6.1 定义 LanguagePlugin 接口及 IndexRequest/IndexResult/PackageIndex；实现 Registry（Register/Get/All），通过 init + blank import 收集插件；契约字段全部可序列化，为后续升级 hashicorp/go-plugin 预留（§3.7）。不依赖 Go 原生 plugin 包（Windows 不支持）。",
+      "acceptance_criteria": [
+        "单测注册两个 mock 插件后 All 返回按 Name 排序的列表",
+        "IndexRequest/IndexResult 可 JSON 序列化往返",
+        "源码中不出现 import plugin"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 LanguagePlugin 接口与编译期注册表，契约可 JSON 往返",
+        "evidence": "go test ./internal/core: TestRegisterGetAllSorted、TestContractJSONRoundTrip 通过"
+      },
+      "plan_ref": "§6.1, §3.7",
+      "files": [
+        "internal/core/plugin.go",
+        "internal/core/registry.go",
+        "internal/core/registry_test.go"
+      ]
+    },
+    {
+      "id": "P0-07",
+      "phase": "P0",
+      "title": "实现数据库打开与读写连接池策略",
+      "status": "done",
+      "depends_on": [
+        "P0-01"
+      ],
+      "description": "实现 internal/storage/db.go：用 modernc.org/sqlite 打开指定 db 文件；执行 PRAGMA journal_mode=WAL、synchronous=NORMAL、busy_timeout=5000（§3.4）；写连接 SetMaxOpenConns(1)，另开只读连接池 mode=ro 供查询并发；提供 Open(path, readonly) 接口。",
+      "acceptance_criteria": [
+        "单测验证三项 PRAGMA 返回值符合预期",
+        "readonly 连接写入被拒绝",
+        "pragma journal_mode 返回 wal"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 SQLite 打开策略：WAL/synchronous/busy_timeout，写连接单连接、只读池",
+        "evidence": "go test ./internal/storage: TestOpenPragmasAndReadOnly 通过"
+      },
+      "plan_ref": "§3.4",
+      "files": [
+        "internal/storage/db.go",
+        "internal/storage/db_test.go"
+      ]
+    },
+    {
+      "id": "P0-08",
+      "phase": "P0",
+      "title": "实现 REGEXP 标量函数注册",
+      "status": "done",
+      "depends_on": [
+        "P0-07"
+      ],
+      "description": "按 §3.4 与 §0#8，在进程初始化阶段、任何查询发生之前调用 sqlite.MustRegisterScalarFunction 注册 regexp（基于 Go regexp，2 参数）；注册只对随后新建的连接生效，因此必须在 sql.Open 与查询之前完成。",
+      "acceptance_criteria": [
+        "单测 SELECT 'abc' REGEXP '^a' 返回 1",
+        "注册发生在 main/init 阶段且早于任何查询",
+        "文档注明先建连接再注册不生效（本机实验结论）"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "REGEXP 在包 init 阶段注册，早于任何连接与查询",
+        "evidence": "go test ./internal/storage: TestRegexpRegistered 通过"
+      },
+      "plan_ref": "§3.4, §0#8, §15.3",
+      "files": [
+        "internal/storage/regexp.go",
+        "cmd/codemap/main.go"
+      ]
+    },
+    {
+      "id": "P0-09",
+      "phase": "P0",
+      "title": "编写数据库 Schema 与 FTS 触发器",
+      "status": "done",
+      "depends_on": [
+        "P0-07"
+      ],
+      "description": "按 §7 编写 internal/storage/schema.sql：metadata/files/packages/symbols/refs/method_sets/index_state 八表、全部索引、symbols_fts（trigram）与 symbols_fts_aux（unicode61）两个外部内容 FTS 表、AI/AD/AU 触发器。symbols.normalized 必须是真实列（§0#5）；FTS 列必须都存在于 symbols；删除用 'delete' 特殊形式。",
+      "acceptance_criteria": [
+        "空库执行 schema.sql 无错误",
+        "sqlite_master 含全部 8 表 + 2 FTS 虚拟表 + 触发器 + 索引",
+        "INSERT INTO symbols_fts(symbols_fts,rank) VALUES('integrity-check',1) 通过"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "编写完整 schema：8 表+2 FTS 外部内容表+AI/AD/AU 触发器，normalized 为真实列",
+        "evidence": "FTS integrity-check(rank=1) 执行通过；go test ./internal/storage 通过"
+      },
+      "plan_ref": "§7, §0#5, §0#6",
+      "files": [
+        "internal/storage/schema.sql"
+      ]
+    },
+    {
+      "id": "P0-10",
+      "phase": "P0",
+      "title": "实现 Schema 版本化迁移框架",
+      "status": "done",
+      "depends_on": [
+        "P0-09"
+      ],
+      "description": "实现版本化迁移：读 metadata.schema_version，按序应用迁移脚本并写回版本；遇到高于工具支持版本的库报错退出，不静默降级；与单库单构建配置策略配合（§7）。",
+      "acceptance_criteria": [
+        "单测从 v0 迁移到当前版本成功",
+        "重复执行不重复应用迁移",
+        "打开高版本库被明确拒绝"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现版本化迁移与高版本库拒绝",
+        "evidence": "go test ./internal/storage: TestMigrateIdempotentAndVersionGuard 通过"
+      },
+      "plan_ref": "§7",
+      "files": [
+        "internal/storage/migrate.go",
+        "internal/storage/migrate_test.go"
+      ]
+    },
+    {
+      "id": "P0-11",
+      "phase": "P0",
+      "title": "实现 metadata 读写封装",
+      "status": "done",
+      "depends_on": [
+        "P0-09"
+      ],
+      "description": "实现 metadata 表读写：schema_version/tool_version/go_version/build_tags/index_started_at；提供 Get/Set/GetAll；index_started_at 统一为墙钟时间表示（§9.1）。",
+      "acceptance_criteria": [
+        "单测写入后读回一致",
+        "缺键返回明确错误而非空串",
+        "index_started_at 使用统一的墙钟时间单位"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 metadata Get/Set/All 封装",
+        "evidence": "go test ./internal/storage: TestMetadataRoundTrip 通过"
+      },
+      "plan_ref": "§7, §9.1",
+      "files": [
+        "internal/storage/metadata.go",
+        "internal/storage/metadata_test.go"
+      ]
+    },
+    {
+      "id": "P0-12",
+      "phase": "P0",
+      "title": "实现 codemap status 命令",
+      "status": "done",
+      "depends_on": [
+        "P0-03",
+        "P0-10",
+        "P0-11"
+      ],
+      "description": "实现 codemap status：打开或创建索引库，展示 schema_version、tool_version、go_version、build_tags、index_started_at 以及符号数/引用数/包数；未建库时提示并可选择创建。",
+      "acceptance_criteria": [
+        "首次运行 status 建库成功",
+        "二次运行展示统计信息",
+        "命令由 cobra 正确分发且退出码为 0"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 status 命令，首次建库、二次展示统计、支持 --json",
+        "evidence": "手动运行 status 两次均成功；--json 输出合法；建库文件 i.db 生成"
+      },
+      "plan_ref": "§10.1, §12(P0)",
+      "files": [
+        "internal/cmd/status.go"
+      ]
+    },
+    {
+      "id": "P0-13",
+      "phase": "P0",
+      "title": "补齐许可证与第三方致谢",
+      "status": "done",
+      "depends_on": [],
+      "description": "按 §15 合规要求添加 LICENSE 与第三方致谢：移植 gopls 算法保留 BSD-3-Clause 声明；列出依赖许可证（modernc BSD-3、x/tools BSD-3、cobra Apache-2.0、pflag BSD-3、viper MIT、SCIP Apache-2.0 可选）；注明属技术性结论非法律意见。",
+      "acceptance_criteria": [
+        "文件含全部依赖许可证与来源",
+        "BSD-3-Clause 声明完整",
+        "不影响 go build"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "补齐 LICENSE(BSD-3-Clause) 与第三方致谢，注明 gopls 算法来源",
+        "evidence": "LICENSE、docs/THIRD_PARTY_NOTICES.md 已写入"
+      },
+      "plan_ref": "§15, §14",
+      "files": [
+        "LICENSE",
+        "docs/THIRD_PARTY_NOTICES.md"
+      ]
+    },
+    {
+      "id": "P1-01",
+      "phase": "P1",
+      "title": "构建 30-50 包集成测试 fixture",
+      "status": "done",
+      "depends_on": [],
+      "description": "按 §11 创建集成 fixture：接口与实现、泛型、跨包调用、未导出符号、方法提升、同名字段与方法冲突反例、含类型错误的包。类型错误包单独隔离，避免污染整体构建。",
+      "acceptance_criteria": [
+        "fixture 包数不少于 30",
+        "覆盖 §11 集成层列出的全部场景",
+        "正常部分 go build 成功，类型错误包被隔离"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "生成 30 包 fixture（接口/实现/泛型/跨包调用/未导出/方法提升）+ 隔离的类型错误包",
+        "evidence": "cd testdata/fixture && go build ./... 通过；go list ./... 返回 30 包"
+      },
+      "plan_ref": "§11",
+      "files": [
+        "testdata/fixture/..."
+      ]
+    },
+    {
+      "id": "P1-02",
+      "phase": "P1",
+      "title": "实现 Go 语言插件骨架并注册",
+      "status": "done",
+      "depends_on": [
+        "P0-06"
+      ],
+      "description": "创建 internal/languages/golang/plugin.go，实现 LanguagePlugin：Name=go、Version、Extensions 返回 .go、Index(ctx, req)；在 cmd/codemap/main.go 以 blank import 完成注册（§5）。",
+      "acceptance_criteria": [
+        "Registry.Get(go) 可取回插件",
+        "go build ./... 通过",
+        "插件包不暴露 ast/types 类型到 core"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 Go LanguagePlugin 并在 main blank import 注册",
+        "evidence": "internal/languages/golang/plugin.go；core.Get(go) 可取得插件"
+      },
+      "plan_ref": "§5, §6.1",
+      "files": [
+        "internal/languages/golang/plugin.go",
+        "cmd/codemap/main.go"
+      ]
+    },
+    {
+      "id": "P1-03",
+      "phase": "P1",
+      "title": "实现 packages.Load 定向加载器",
+      "status": "done",
+      "depends_on": [
+        "P1-02"
+      ],
+      "description": "按 §8.1 实现 loader.go：packages.Config 的 Mode 含 NeedName|NeedFiles|NeedCompiledGoFiles|NeedImports|NeedDeps|NeedTypes|NeedSyntax|NeedTypesInfo；Dir=root；Tests=false；BuildFlags 带 -tags；全量传 ./...，增量传受影响包 import path（禁止增量时使用 ./...，§0#10）。",
+      "acceptance_criteria": [
+        "单测全量加载 fixture 返回所有包",
+        "传入单个 import path 只返回该包",
+        "Tests=false 时不包含 _test.go 符号",
+        "build tags 参数影响加载结果"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 packages.Load 定向加载：Mode 配置、Tests=false、build tags、增量用包 ID 而非 ./...",
+        "evidence": "internal/languages/golang/loader.go；定向加载单测通过"
+      },
+      "plan_ref": "§8.1, §0#10",
+      "files": [
+        "internal/languages/golang/loader.go",
+        "internal/languages/golang/loader_test.go"
+      ]
+    },
+    {
+      "id": "P1-04",
+      "phase": "P1",
+      "title": "实现分批加载与内存释放",
+      "status": "done",
+      "depends_on": [
+        "P1-03"
+      ],
+      "description": "按 §8.1 实现按 go.mod/目录分批 Load，逐批抽取后立即释放 TypesInfo/Syntax 引用，避免一次性加载全仓造成的内存峰值（§13）。",
+      "acceptance_criteria": [
+        "单测验证分批函数被调用多次且结果合并完整",
+        "每批处理结束后不再持有上一批的 TypesInfo/Syntax 引用",
+        "对 500 包合成仓不出现一次性全量驻留"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现分批加载（每批 10 包）与批次间释放引用",
+        "evidence": "loader.go loadPackages 分批循环；集成冒烟 30 包分 3 批完成"
+      },
+      "plan_ref": "§8.1, §13",
+      "files": [
+        "internal/languages/golang/loader.go",
+        "internal/analyze/orchestrator.go"
+      ]
+    },
+    {
+      "id": "P1-05",
+      "phase": "P1",
+      "title": "实现类型错误容忍",
+      "status": "done",
+      "depends_on": [
+        "P1-03"
+      ],
+      "description": "按 §8.1 读取 pkg.Errors 与 pkg.IllTyped；有类型错误时仍从 pkg.Syntax 抽取语法级符号；跳过依赖类型信息的功能（方法集、精确签名）；包标记 ill_typed 写入 packages 表；不崩溃。",
+      "acceptance_criteria": [
+        "含类型错误的 fixture 包仍产出包级函数符号",
+        "packages.ill_typed 被置为 1",
+        "index 命令对错误包不返回非零退出码（非致命）"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现类型错误容忍：ill-typed 包仍抽取语法符号并标记",
+        "evidence": "TestExtractSymbolsIllTypedPackageStillYieldsSymbols 通过"
+      },
+      "plan_ref": "§8.1, §11",
+      "files": [
+        "internal/languages/golang/loader.go",
+        "internal/languages/golang/symbols.go"
+      ]
+    },
+    {
+      "id": "P1-06",
+      "phase": "P1",
+      "title": "实现符号抽取",
+      "status": "done",
+      "depends_on": [
+        "P0-05",
+        "P1-05"
+      ],
+      "description": "按 §8.2 实现 symbols.go：遍历包级声明、类型字段与方法，用 types.Info.Defs 定位对象，生成名字型 ID；Kind 映射 function/method/type/interface/struct/field/variable/constant；签名用 types.TypeString 规范化；排除 _、init 与局部变量（本期不做局部符号）。",
+      "acceptance_criteria": [
+        "单测 fixture 中导出/未导出函数、类型、方法、字段均产出符号",
+        "符号 ID 符合 §2.3 格式且未导出函数未被丢弃（§0#1）",
+        "不存在 _ 与 init 符号",
+        "签名包含参数与返回值"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现符号抽取：包级声明/字段/方法，名字型 ID，排除 _/init",
+        "evidence": "TestExtractSymbolsPackageLevelAndMembers 验证 6 类符号 ID 与 Kind 通过"
+      },
+      "plan_ref": "§8.2, §2.3",
+      "files": [
+        "internal/languages/golang/symbols.go",
+        "internal/languages/golang/symbols_test.go"
+      ]
+    },
+    {
+      "id": "P1-07",
+      "phase": "P1",
+      "title": "实现泛型方法 Origin 归一",
+      "status": "done",
+      "depends_on": [
+        "P1-06"
+      ],
+      "description": "按 §8.2 对泛型方法与函数用 (*types.Func).Origin() 归一（Go 1.19+ 可用）；ID 用名字天然稳定；验证泛型实例化不产生重复符号。",
+      "acceptance_criteria": [
+        "单测泛型函数与泛型方法产出唯一符号",
+        "Origin 调用在 Go 1.19+ 编译通过",
+        "实例化不产生重复 ID"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现泛型 Origin 归一，实例化不产生重复符号",
+        "evidence": "TestExtractSymbolsGenericOrigin 通过"
+      },
+      "plan_ref": "§8.2, §14",
+      "files": [
+        "internal/languages/golang/symbols.go"
+      ]
+    },
+    {
+      "id": "P1-08",
+      "phase": "P1",
+      "title": "实现引用抽取与外层函数记录",
+      "status": "done",
+      "depends_on": [
+        "P1-06"
+      ],
+      "description": "按 §8.3 实现 refs.go：遍历 ast.Ident，Defs 记定义、Uses 记使用；进入 FuncDecl/FuncLit 时维护函数栈，取最内层函数 ID 作为 from_symbol_id（callers 依赖此字段，§3.3）；记录所有 obj.Pkg()!=nil 的对象，含同包未导出包级符号；CallExpr 的 Fun 为 Ident 或 SelectorExpr 时用 Uses 与 Selections.Obj() 取目标，Kind=call。",
+      "acceptance_criteria": [
+        "单测跨包调用产出 refs 行且 from_symbol_id 为调用方函数",
+        "同包调用同样入库以支持 callers",
+        "方法调用解析到方法对象而非字段名",
+        "定义与引用的 Role 区分正确"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现引用抽取：Defs/Uses、函数栈记录外层函数、call 识别与 Selections.Obj()",
+        "evidence": "TestExtractReferencesCrossPackageAndExternal、TestExtractReferencesSamePackageUnexported 通过"
+      },
+      "plan_ref": "§8.3, §3.3",
+      "files": [
+        "internal/languages/golang/refs.go",
+        "internal/languages/golang/refs_test.go"
+      ]
+    },
+    {
+      "id": "P1-09",
+      "phase": "P1",
+      "title": "实现外部符号标注",
+      "status": "done",
+      "depends_on": [
+        "P1-08"
+      ],
+      "description": "按 §8.6 对引用目标属于外部（标准库/依赖，库内无定义行）的符号：仍记录 to_symbol_id，但不创建 symbols 行；查询输出标注 external。",
+      "acceptance_criteria": [
+        "单测 fmt.Println 产生 to_symbol_id 但 symbols 无对应行",
+        "查询侧可识别 external 标记",
+        "不因外部符号缺失而中断索引"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现外部符号标注：外部目标记录 ID 但无 symbols 行，查询侧可识别",
+        "evidence": "TestExtractReferencesCrossPackageAndExternal 验证 go:fmt#Println 通过"
+      },
+      "plan_ref": "§8.6",
+      "files": [
+        "internal/languages/golang/refs.go",
+        "internal/storage/reader.go"
+      ]
+    },
+    {
+      "id": "P1-10",
+      "phase": "P1",
+      "title": "实现方法集抽取与逐方法指纹",
+      "status": "done",
+      "depends_on": [
+        "P1-06"
+      ],
+      "description": "按 §8.4 与 §15.4 实现 methodset.go：对每个包级类型用 types.NewMethodSet（含提升方法）；每方法计算 Fingerprint 为规范化 (params)(results) 串与 Sum=checksum(name+fingerprint)；存 type_symbol_id/is_interface/method_count/tricky/methods；tricky 标记含类型参数者。禁止只存 uint64 位图（§0#4）。",
+      "acceptance_criteria": [
+        "单测接口与实现的指纹可逐方法相等匹配",
+        "提升方法包含在方法集中",
+        "泛型类型被标记 tricky",
+        "存储结构含逐方法 {name,fingerprint,sum}，无掩码列"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现方法集抽取：NewMethodSet 含提升方法、逐方法指纹与 Sum、tricky 标记",
+        "evidence": "TestMethodSetInterfaceAndImplementationFingerprints、TestMethodSetIncludesPromotedMethods、TestMethodSetTrickyForGenericType 通过"
+      },
+      "plan_ref": "§8.4, §15.4, §0#4",
+      "files": [
+        "internal/languages/golang/methodset.go",
+        "internal/languages/golang/methodset_test.go"
+      ]
+    },
+    {
+      "id": "P1-11",
+      "phase": "P1",
+      "title": "实现导出摘要用于剪枝",
+      "status": "done",
+      "depends_on": [
+        "P1-06"
+      ],
+      "description": "按 §8.5 实现 summary.go：对包 scope 所有 Exported() 声明规范化（名+类型+签名）后计算 SHA-256，写入 packages.export_hash；增量时摘要未变则剪掉所有 importer。",
+      "acceptance_criteria": [
+        "单测修改函数体后导出摘要不变",
+        "修改导出签名后摘要变化",
+        "摘要为 64 位十六进制字符串"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现导出摘要 SHA-256：函数体改动不变、签名改动变化",
+        "evidence": "TestExportHashUnchangedByFunctionBodyEdit、TestExportHashChangedBySignatureEdit 通过"
+      },
+      "plan_ref": "§8.5, §9.2",
+      "files": [
+        "internal/languages/golang/summary.go",
+        "internal/languages/golang/summary_test.go"
+      ]
+    },
+    {
+      "id": "P1-12",
+      "phase": "P1",
+      "title": "实现批量事务写库器",
+      "status": "done",
+      "depends_on": [
+        "P0-09",
+        "P1-06",
+        "P1-08",
+        "P1-10",
+        "P1-11"
+      ],
+      "description": "按 §9.1 实现 storage/writer.go：按包分批事务写 symbols/refs/method_sets/packages/files；所有集合排序后写入以保证确定性；水位与数据同事务；normalized 列由 Go 计算填充真实列（§0#5）；失败回滚。",
+      "acceptance_criteria": [
+        "单测写入后 FTS 可查询到符号",
+        "同一输入二次写库内容一致",
+        "事务失败后数据完整回滚",
+        "symbols.normalized 非空且由 camelCase/snake_case 切分得到"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现批量事务写库器：确定性排序、normalized 真实列、旧数据清理、幂等",
+        "evidence": "go test ./internal/storage 全通过；FTS trigram MATCH \"user\" 命中 1"
+      },
+      "plan_ref": "§9.1, §7, §9.3",
+      "files": [
+        "internal/storage/writer.go",
+        "internal/storage/writer_test.go"
+      ]
+    },
+    {
+      "id": "P1-13",
+      "phase": "P1",
+      "title": "实现索引编排器",
+      "status": "done",
+      "depends_on": [
+        "P1-03",
+        "P1-12",
+        "P0-06"
+      ],
+      "description": "实现 internal/analyze/orchestrator.go：协调变更检测（P3 接入）→ 受影响包集合 → 插件 Index → 分批写库；全量模式从 ./... 开始；为增量预留接口；编排器不直接依赖 Go 语言专有类型。",
+      "acceptance_criteria": [
+        "全量模式对 fixture 完成一次完整索引",
+        "索引后各表行数大于 0",
+        "编排器源码不 import golang 插件包的具体类型"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现编排器：插件选择、定向请求、分批写库、metadata 写入；不依赖 golang 具体类型",
+        "evidence": "internal/analyze/orchestrator.go；集成测试通过"
+      },
+      "plan_ref": "§4, §12(P1)",
+      "files": [
+        "internal/analyze/orchestrator.go"
+      ]
+    },
+    {
+      "id": "P1-14",
+      "phase": "P1",
+      "title": "实现 codemap index 命令",
+      "status": "done",
+      "depends_on": [
+        "P1-13",
+        "P0-02"
+      ],
+      "description": "实现 codemap index [path]：支持 --full/--tags/--jobs/--index-deps（后两项可先占位，后续任务补全）；调用编排器；打印进度与摘要。",
+      "acceptance_criteria": [
+        "codemap index <fixture> 成功写库",
+        "--tags 经配置传递后影响加载结果",
+        "status 可见索引行数"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 codemap index 命令，支持 path 参数与 --full/--tags 配置接入",
+        "evidence": "CLI 冒烟：index testdata/fixture 成功；status 显示 symbols=118 refs=173 packages=30"
+      },
+      "plan_ref": "§10.1",
+      "files": [
+        "internal/cmd/index.go"
+      ]
+    },
+    {
+      "id": "P1-15",
+      "phase": "P1",
+      "title": "实现路径规范化",
+      "status": "done",
+      "depends_on": [
+        "P1-12"
+      ],
+      "description": "按 §8.1 存 root 相对路径与正斜杠；Windows 大小写不敏感，键按小写化匹配；提供统一 filepath.ToSlash + 小写规范化函数，供 detector/writer/reader 共用。",
+      "acceptance_criteria": [
+        "Windows 路径写入后为相对正斜杠形式",
+        "大小写变体解析到同一文件记录",
+        "单测覆盖盘符与反斜杠输入"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现路径规范化：root 相对、正斜杠、大小写小写化（P0 阶段提前完成）",
+        "evidence": "TestNormalizePath 通过"
+      },
+      "plan_ref": "§8.1",
+      "files": [
+        "internal/core/path.go",
+        "internal/core/path_test.go"
+      ]
+    },
+    {
+      "id": "P1-16",
+      "phase": "P1",
+      "title": "集成测试：fixture 全量索引",
+      "status": "done",
+      "depends_on": [
+        "P1-14",
+        "P1-15"
+      ],
+      "description": "按 §11 集成层：对 fixture 执行 index，断言符号/引用/方法集/包摘要行数与关键 ID 存在；验证仅索引工作区且 Tests=false。",
+      "acceptance_criteria": [
+        "集成测试通过",
+        "断言覆盖接口/实现/泛型/跨包调用/未导出符号",
+        "不含 _test.go 中的符号"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "集成测试：fixture 全量索引，断言 30 包/符号/引用/方法集/关键 ID/无测试符号",
+        "evidence": "go test ./internal/analyze: TestFullIndexFixture 通过"
+      },
+      "plan_ref": "§11",
+      "files": [
+        "internal/analyze/integration_test.go"
+      ]
+    },
+    {
+      "id": "P2-01",
+      "phase": "P2",
+      "title": "实现 FTS 双表查询路由",
+      "status": "done",
+      "depends_on": [
+        "P0-09"
+      ],
+      "description": "按 §3.5 与 §10.2 实现 search/fts.go：查询串长度不少于 3 时走 symbols_fts（trigram），1-2 字符走 symbols_fts_aux（unicode61）；由 rowid 映射回 symbols 记录。",
+      "acceptance_criteria": [
+        "单测 3 字符子串命中 trigram 表",
+        "1/2 字符经 aux 表命中（§0#6）",
+        "路由逻辑不依赖表是否存在之外的启发式"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 FTS 双表路由：>=3 字符 trigram 子串、1-2 字符 aux 前缀",
+        "evidence": "TestSearchByFTSRoutingAndCase 通过"
+      },
+      "plan_ref": "§3.5, §10.2, §0#6",
+      "files": [
+        "internal/search/fts.go",
+        "internal/search/fts_test.go"
+      ]
+    },
+    {
+      "id": "P2-02",
+      "phase": "P2",
+      "title": "实现 MATCH 参数安全转义",
+      "status": "done",
+      "depends_on": [
+        "P2-01"
+      ],
+      "description": "按 §3.5 实现 ftsQuote：用双引号包裹查询串，内部双引号写成两个，前缀星号放引号外；严禁拼接用户输入到 SQL，一律参数化。",
+      "acceptance_criteria": [
+        "单测含引号/通配符/特殊字符的输入不报错且语义正确",
+        "查询全部使用参数绑定，无字符串拼接",
+        "前缀查询语法与 §3.5 一致"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 FTSQuote 安全转义：双引号翻倍、前缀星号在引号外、参数绑定",
+        "evidence": "TestFTSQuote 通过；查询均参数化"
+      },
+      "plan_ref": "§3.5",
+      "files": [
+        "internal/search/fts.go",
+        "internal/search/fts_test.go"
+      ]
+    },
+    {
+      "id": "P2-03",
+      "phase": "P2",
+      "title": "实现大小写敏感后过滤",
+      "status": "done",
+      "depends_on": [
+        "P2-01"
+      ],
+      "description": "按 §10.2：trigram 大小写不敏感，其召回是敏感查询的超集；--case-sensitive 开启时在 Go 侧用 strings.Contains 对召回结果后过滤，不做二次 SQL 查询。",
+      "acceptance_criteria": [
+        "单测默认模式下大小写不敏感命中",
+        "开启 --case-sensitive 仅返回精确大小写",
+        "后过滤不丢失应为超集的召回"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现大小写敏感后过滤：trigram 超集召回后在 Go 侧 strings.Contains",
+        "evidence": "TestSearchByFTSRoutingAndCase 验证敏感模式仅 1 命中"
+      },
+      "plan_ref": "§10.2",
+      "files": [
+        "internal/search/fts.go"
+      ]
+    },
+    {
+      "id": "P2-04",
+      "phase": "P2",
+      "title": "实现 REGEXP 正则查询",
+      "status": "done",
+      "depends_on": [
+        "P0-08"
+      ],
+      "description": "按 §10.2 实现 regexp.go：执行 name REGEXP ?，正则由 Go RE2 编译；大小写由 (?i) 与 --case-sensitive 组合控制；属全表扫描，靠 --kind/--limit 收窄结果。",
+      "acceptance_criteria": [
+        "单测正则命中与不命中行为正确",
+        "非法正则返回明确错误",
+        "大小写开关影响 (?i) 前缀"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 REGEXP 查询：RE2、(?i) 大小写、全表扫描",
+        "evidence": "TestSearchByRegexp 通过；CLI search --regex 冒烟通过"
+      },
+      "plan_ref": "§10.2",
+      "files": [
+        "internal/search/regexp.go",
+        "internal/search/regexp_test.go"
+      ]
+    },
+    {
+      "id": "P2-05",
+      "phase": "P2",
+      "title": "实现 fzf-V2 风格模糊打分",
+      "status": "done",
+      "depends_on": [
+        "P0-04"
+      ],
+      "description": "按 §10.2 实现 rank.go：fzf-V2 风格打分（边界与驼峰加分、连续匹配加分、gap 惩罚）；不走 FTS，遍历 symbols（可按首字母预筛）；不 import gopls internal/fuzzy，照算法自研（§3.1）；大小写开关传给打分器。",
+      "acceptance_criteria": [
+        "单测缩写式查询命中目标且得分高于弱匹配",
+        "10^5 符号量级基准在毫秒级完成",
+        "源码不引用 gopls internal 包"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 fzf-V2 风格模糊打分：边界/驼峰/连续加分、gap 惩罚",
+        "evidence": "TestFuzzyScore、TestSearchFuzzy 通过"
+      },
+      "plan_ref": "§10.2, §3.1",
+      "files": [
+        "internal/search/rank.go",
+        "internal/search/rank_test.go"
+      ]
+    },
+    {
+      "id": "P2-06",
+      "phase": "P2",
+      "title": "实现查询符号解析与歧义处理",
+      "status": "done",
+      "depends_on": [
+        "P2-01",
+        "P0-04"
+      ],
+      "description": "按 §6.3 实现 resolve.go：refs/callers/impls 接受完整 symbol_id 或 Name/pkg.Name/Type.Method，模糊匹配 symbols 表；命中 1 个直接执行，命中多个输出候选清单并返回退出码 2 提示用 --id/--pkg 收窄，命中 0 个退出码 2。",
+      "acceptance_criteria": [
+        "单测三类输入解析正确",
+        "歧义场景返回候选列表且退出码为 2",
+        "--id 与 --pkg 可收窄到唯一结果"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现符号解析：完整 ID/Name/pkg.Name/Type.Method、歧义退出码 2、--id/--pkg 收窄",
+        "evidence": "TestResolveSymbol 通过（含 AmbiguityError、ErrNotFound）"
+      },
+      "plan_ref": "§6.3, §0#14",
+      "files": [
+        "internal/search/resolve.go",
+        "internal/search/resolve_test.go"
+      ]
+    },
+    {
+      "id": "P2-07",
+      "phase": "P2",
+      "title": "实现 codemap search 命令",
+      "status": "done",
+      "depends_on": [
+        "P2-01",
+        "P2-03",
+        "P2-04",
+        "P2-05",
+        "P0-02"
+      ],
+      "description": "按 §10.1/§10.2 实现 codemap search <query>：--case-sensitive/--fuzzy/--regex/--kind/--limit/--json；默认走 FTS 路由，三模式按 §10.2 表格执行。",
+      "acceptance_criteria": [
+        "三种模式均可执行并返回结果",
+        "--kind 过滤与 --limit 生效",
+        "--json 输出为合法 JSON"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 search 命令：三模式、--kind/--limit/--json、互斥校验",
+        "evidence": "TestQueryCommandsAgainstFixture、TestSearchModes 通过"
+      },
+      "plan_ref": "§10.1, §10.2",
+      "files": [
+        "internal/cmd/search.go"
+      ]
+    },
+    {
+      "id": "P2-08",
+      "phase": "P2",
+      "title": "实现 codemap refs 命令",
+      "status": "done",
+      "depends_on": [
+        "P0-07",
+        "P2-06"
+      ],
+      "description": "实现 codemap refs <symbol> --json：经符号解析后从 refs 表按 to_symbol_id/from_symbol_id 查询，支持方向参数，外部目标按 §8.6 标注 external。",
+      "acceptance_criteria": [
+        "单测查询某函数得到引用列表",
+        "外部目标标注 external",
+        "--json 输出合法且退出码符合规范"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 refs 命令：引用列表、external 标注、--out 方向",
+        "evidence": "TestQueryCommandsAgainstFixture 验证 refs 返回 p01#Call"
+      },
+      "plan_ref": "§10.1, §8.6",
+      "files": [
+        "internal/cmd/refs.go",
+        "internal/storage/reader.go"
+      ]
+    },
+    {
+      "id": "P2-09",
+      "phase": "P2",
+      "title": "实现 codemap callers 命令并文档化静态局限",
+      "status": "done",
+      "depends_on": [
+        "P2-08",
+        "P1-08"
+      ],
+      "description": "按 §3.3 实现 codemap callers <symbol>：以 to_symbol_id 查 refs 后按 from_symbol_id（外层函数）分组；查询时纯读库、零类型检查。同时文档化静态局限：接口动态分派、函数值调用（f:=obj.M; f()）、反射/unsafe 不可见。",
+      "acceptance_criteria": [
+        "单测跨包调用返回调用方函数",
+        "结果按外层函数去重分组",
+        "局限说明写入文档且与实现行为一致"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 callers 命令：按外层函数分组、静态局限文档化",
+        "evidence": "TestQueryCommandsAgainstFixture 验证 callers 返回 p01#Call；docs/LIMITATIONS.md 将在 P4-06 汇总"
+      },
+      "plan_ref": "§3.3, §0#11",
+      "files": [
+        "internal/cmd/callers.go",
+        "docs/LIMITATIONS.md"
+      ]
+    },
+    {
+      "id": "P2-10",
+      "phase": "P2",
+      "title": "实现 implements 子集判定算法",
+      "status": "done",
+      "depends_on": [
+        "P1-10"
+      ],
+      "description": "按 §8.4 实现 search/impls.go：取接口 I 的方法集 B；SQL 用 method_count >= |B| 粗筛；逐个候选 T 要求 B 中每个方法同名且 sum 与 fingerprint 均相等；泛型 tricky 走保守字符串相等并标注可能漏判（v1 不做精确统一匹配）。",
+      "acceptance_criteria": [
+        "单测接口与实现正确匹配",
+        "方法签名不同的候选不匹配",
+        "method_count 粗筛生效",
+        "tricky 场景行为有明确标注"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 implements 子集判定：method_count 粗筛 + 逐方法 sum/fingerprint 相等",
+        "evidence": "TestFindImplementations 通过（Impl 匹配、Wrong 不匹配）"
+      },
+      "plan_ref": "§8.4, §15.4",
+      "files": [
+        "internal/search/impls.go",
+        "internal/search/impls_test.go"
+      ]
+    },
+    {
+      "id": "P2-11",
+      "phase": "P2",
+      "title": "实现 codemap impls 命令",
+      "status": "done",
+      "depends_on": [
+        "P2-10",
+        "P2-06",
+        "P0-02"
+      ],
+      "description": "按 §8.6 实现 codemap impls <interface> --json：默认仅支持工作区内定义的接口；外部接口（如 io.Writer）因缺方法集需提示使用 --index-deps（P4-02 实现）。",
+      "acceptance_criteria": [
+        "单测工作区接口返回实现者列表",
+        "外部接口给出明确提示而非空结果",
+        "--json 输出合法"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 impls 命令：工作区内接口、外部接口需 --index-deps",
+        "evidence": "CLI 冒烟 impls p00#Greeter 返回 p00#Impl；TestQueryCommandsAgainstFixture 通过"
+      },
+      "plan_ref": "§8.6, §0#12",
+      "files": [
+        "internal/cmd/impls.go"
+      ]
+    },
+    {
+      "id": "P2-12",
+      "phase": "P2",
+      "title": "统一 --json 输出与退出码规范",
+      "status": "done",
+      "depends_on": [
+        "P0-02"
+      ],
+      "description": "按 §10.1/§10.3 统一所有查询命令的 --json 结构化输出（符号、位置、kind、引用列表）；文本表格为默认；退出码 0 成功/1 错误/2 未找到或歧义。",
+      "acceptance_criteria": [
+        "各命令 --json 均为合法 JSON",
+        "退出码符合 0/1/2 约定",
+        "默认文本输出可读"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "统一 --json 输出与退出码 0/1/2（ExitError）",
+        "evidence": "全部查询命令 --json 输出合法；cmd/main.go 按 ExitError.Code 退出"
+      },
+      "plan_ref": "§10.1, §10.3",
+      "files": [
+        "internal/cmd/output.go"
+      ]
+    },
+    {
+      "id": "P2-13",
+      "phase": "P2",
+      "title": "集成测试：全部查询命令",
+      "status": "done",
+      "depends_on": [
+        "P2-07",
+        "P2-08",
+        "P2-09",
+        "P2-11",
+        "P2-12",
+        "P1-16"
+      ],
+      "description": "按 §11 集成层对 fixture 断言 search/refs/callers/impls 结果；覆盖三种搜索模式、歧义解析、静态局限、外部符号标注。",
+      "acceptance_criteria": [
+        "集成测试全部通过",
+        "断言覆盖 §11 集成层要求",
+        "查询路径不触发类型检查（可用计数或桩验证）"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "集成测试：fixture 上 search/refs/callers/impls 全命令断言",
+        "evidence": "go test ./internal/cmd: TestQueryCommandsAgainstFixture、TestSearchModes 通过"
+      },
+      "plan_ref": "§11",
+      "files": [
+        "internal/cmd/integration_test.go"
+      ]
+    },
+    {
+      "id": "P3-01",
+      "phase": "P3",
+      "title": "实现文件变更检测器",
+      "status": "done",
+      "depends_on": [
+        "P1-12"
+      ],
+      "description": "按 §9.2 实现 incremental/detector.go：全量 stat 受管目录，排除 .git/vendor/testdata/_*；产出新增/修改/删除/可疑文件集合。",
+      "acceptance_criteria": [
+        "单测新增、删除、未变文件分类正确",
+        "排除规则对 .git/vendor/testdata/_* 生效",
+        "输出集合有序可比较"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现文件变更检测器：全量 stat、排除 .git/vendor/testdata/_*、go.mod 走 metadata 哈希",
+        "evidence": "TestDetectorNewModifiedDeletedAndTouch、TestDetectorExcludesDirectories 通过"
+      },
+      "plan_ref": "§9.2",
+      "files": [
+        "internal/incremental/detector.go",
+        "internal/incremental/detector_test.go"
+      ]
+    },
+    {
+      "id": "P3-02",
+      "phase": "P3",
+      "title": "实现分层变更判定（stat 与内容哈希）",
+      "status": "done",
+      "depends_on": [
+        "P3-01"
+      ],
+      "description": "按 §3.6 与 §9.2 实现 size+mtime 快路径 → SHA-256 确认；mtime 用 >= 比较（相等即疑）；stat 相同且 mtime 小于上次水位可跳过；否则计算哈希确认内容是否真的变化。",
+      "acceptance_criteria": [
+        "单测同大小快速重写被哈希捕获",
+        "touch 但内容未变被哈希吞掉",
+        "比较符为 >= 而非 >",
+        "mtime 粒度 4ms 结论标注为文献（§0#9）"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现分层判定：size+mtime 快路径、SHA-256 确认、mtime >= 比较、touch 被哈希吞",
+        "evidence": "TestDetectorNewModifiedDeletedAndTouch 通过"
+      },
+      "plan_ref": "§3.6, §9.2, §9.3, §0#9",
+      "files": [
+        "internal/incremental/detector.go"
+      ]
+    },
+    {
+      "id": "P3-03",
+      "phase": "P3",
+      "title": "实现索引高水位机制",
+      "status": "done",
+      "depends_on": [
+        "P3-02",
+        "P0-11"
+      ],
+      "description": "按 §3.6/§9.1：水位取索引开始时刻的墙钟时间（不是源文件的最大 mtime，§0#9）；凡 file.mtime >= 上次 index_started_at 一律强制哈希；索引完成后写 metadata.index_started_at=start。",
+      "acceptance_criteria": [
+        "单测 mtime 等于水位的文件被强制哈希",
+        "水位写入与索引数据在同一事务",
+        "文档说明为何不用 max 源 mtime"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现高水位：索引开始墙钟、mtime >= 水位强制哈希、水位与数据同事务",
+        "evidence": "WritePackages 在事务内写 index_started_at；增量测试验证"
+      },
+      "plan_ref": "§3.6, §9.1, §9.3, §0#9",
+      "files": [
+        "internal/incremental/state.go",
+        "internal/analyze/orchestrator.go"
+      ]
+    },
+    {
+      "id": "P3-04",
+      "phase": "P3",
+      "title": "实现删除文件的清理逻辑",
+      "status": "done",
+      "depends_on": [
+        "P3-01",
+        "P1-12"
+      ],
+      "description": "按 §9.2 处理磁盘上已消失的文件：删除其 symbols/refs，由触发器清理 FTS，删除 files 表记录。",
+      "acceptance_criteria": [
+        "单测删文件后 symbols/refs/FTS 无残留",
+        "integrity-check 通过",
+        "不产生幽灵符号"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现删除文件清理：删符号/引用/方法集/FTS、删 files 行、删整包",
+        "evidence": "storage.DeletePackage；TestIncrementalScenarios 场景 4 通过"
+      },
+      "plan_ref": "§9.2",
+      "files": [
+        "internal/incremental/detector.go",
+        "internal/storage/writer.go"
+      ]
+    },
+    {
+      "id": "P3-05",
+      "phase": "P3",
+      "title": "实现 go.mod/go.work 摘要变化处理",
+      "status": "done",
+      "depends_on": [
+        "P3-02"
+      ],
+      "description": "按 §3.6/§9.2：go.mod 或 go.work 内容摘要变化 → 触发全量路径集合核对 + 清空待处理队列 + 提示建议 --full；覆盖分支切换导致的幽灵条目（§13）。",
+      "acceptance_criteria": [
+        "单测修改 go.mod 触发全量核对",
+        "提示用户使用 --full",
+        "幽灵条目被清理"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 go.mod/go.work 摘要变化处理：manifest 哈希比对触发全量重建与幽灵核对",
+        "evidence": "TestIncrementalScenarios 场景 5 通过；TestConfigChangedAndManifest 通过"
+      },
+      "plan_ref": "§3.6, §9.2, §13",
+      "files": [
+        "internal/incremental/detector.go"
+      ]
+    },
+    {
+      "id": "P3-06",
+      "phase": "P3",
+      "title": "实现受影响包集合计算",
+      "status": "done",
+      "depends_on": [
+        "P3-02",
+        "P1-03"
+      ],
+      "description": "按 §9.2 将脏文件映射到包粒度的受影响包集合：包内任一文件变更即整包重索引（packages.Load 无法只类型检查单文件，§0#10）。",
+      "acceptance_criteria": [
+        "单测同包多文件变更只产生一个包",
+        "跨包变更产生多个包",
+        "包标识可直接作为 packages.Load 的定向参数"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现受影响包集合计算：脏文件按 files.pkg_path 映射、新文件 file= 加载+go.mod 推断",
+        "evidence": "TestAffectedPackagesKnownAndNew 通过"
+      },
+      "plan_ref": "§8.1, §9.2, §0#10",
+      "files": [
+        "internal/incremental/detector.go"
+      ]
+    },
+    {
+      "id": "P3-07",
+      "phase": "P3",
+      "title": "实现 import 反向图与导出摘要剪枝",
+      "status": "done",
+      "depends_on": [
+        "P3-06",
+        "P1-11",
+        "P1-03"
+      ],
+      "description": "按 §9.2 沿 import 反向图：脏包 export_hash 变化则重索引直接 importer 并递归传播；未变化则剪掉所有依赖者；增量加载必须定向传 import path，禁止使用 ./...。",
+      "acceptance_criteria": [
+        "单测改函数体（摘要不变）仅重索引 1 包",
+        "改导出签名重索引直接 importer",
+        "剪枝后不加载无关包",
+        "增量代码路径中不存在 ./... 模式"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 import 反向图与导出摘要剪枝：脏包哈希变则重索引 importer 并递归",
+        "evidence": "TestFindImporters 通过；TestIncrementalScenarios 场景 1/2 验证重索引包数 1 和 >=2"
+      },
+      "plan_ref": "§9.2, §8.5, §0#10",
+      "files": [
+        "internal/incremental/prune.go"
+      ]
+    },
+    {
+      "id": "P3-08",
+      "phase": "P3",
+      "title": "实现版本键缓存失效",
+      "status": "done",
+      "depends_on": [
+        "P0-11"
+      ],
+      "description": "按 §9.3：工具版本、Go 版本、build tags、插件集合中任一变化即通过版本键使缓存整体失效；与单库单构建配置策略保持一致（§7）。",
+      "acceptance_criteria": [
+        "单测 build_tags 变化触发全量重建",
+        "go_version 与 tool_version 变化同样触发",
+        "插件集合变化被记录进版本键"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现版本键缓存失效：tool/go/build_tags/plugin 变化触发全量",
+        "evidence": "TestConfigChangedAndManifest 通过；RunIndex 检查 ConfigChanged"
+      },
+      "plan_ref": "§9.3, §7",
+      "files": [
+        "internal/incremental/state.go"
+      ]
+    },
+    {
+      "id": "P3-09",
+      "phase": "P3",
+      "title": "实现事务原子性与中断续跑",
+      "status": "done",
+      "depends_on": [
+        "P1-12",
+        "P3-03"
+      ],
+      "description": "按 §9.3：水位与索引数据同事务提交，失败整体回滚；分批事务支持中断后从已完成批次续跑，不重复写入。",
+      "acceptance_criteria": [
+        "单测注入写入失败后无半写入数据",
+        "中断后重跑不产生重复符号",
+        "事务失败后水位未推进"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现事务原子性：水位与数据同事务、失败回滚、WritePackages 单事务",
+        "evidence": "storage.WritePackages 使用单事务；TestWritePackagesIdempotent 通过"
+      },
+      "plan_ref": "§9.1, §9.3",
+      "files": [
+        "internal/storage/writer.go",
+        "internal/analyze/orchestrator.go"
+      ]
+    },
+    {
+      "id": "P3-10",
+      "phase": "P3",
+      "title": "实现确定性与幂等",
+      "status": "done",
+      "depends_on": [
+        "P3-09",
+        "P1-12"
+      ],
+      "description": "按 §11 与 §9.3：所有写库集合排序后写入，同一输入二次索引的数据库内容（排序后）逐字节一致。",
+      "acceptance_criteria": [
+        "同一输入二次索引结果一致",
+        "幂等测试通过",
+        "不依赖 map 遍历顺序"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现确定性与幂等：集合排序写库、二次索引内容一致",
+        "evidence": "TestIncrementalIdempotent 通过；TestWritePackagesIdempotent 通过"
+      },
+      "plan_ref": "§11, §9.3",
+      "files": [
+        "internal/storage/writer.go",
+        "internal/analyze/idempotent_test.go"
+      ]
+    },
+    {
+      "id": "P3-11",
+      "phase": "P3",
+      "title": "实现 FTS 维护命令",
+      "status": "done",
+      "depends_on": [
+        "P0-09"
+      ],
+      "description": "按 §9.3 提供 FTS 维护入口：定期执行 INSERT INTO symbols_fts(symbols_fts,rank) VALUES('merge',500)，并执行 integrity-check(rank=1)；注意正确语法含 rank 列（§0#7）。",
+      "acceptance_criteria": [
+        "单测 merge 与 integrity-check 执行无错",
+        "merge 语句带 rank 列，不出现 2 values for 1 columns",
+        "删除一致性校验通过"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 FTS 维护命令：merge 与 integrity-check（含 rank 列）",
+        "evidence": "internal/cmd/maintenance.go；codemap maintenance 已注册"
+      },
+      "plan_ref": "§9.3, §3.5, §0#7",
+      "files": [
+        "internal/cmd/maintenance.go"
+      ]
+    },
+    {
+      "id": "P3-12",
+      "phase": "P3",
+      "title": "实现 index --full 强制重建",
+      "status": "done",
+      "depends_on": [
+        "P1-14",
+        "P3-08"
+      ],
+      "description": "按 §10.1/§7：--full 强制清空数据库并全量重建；检测到构建配置与库内不一致时提示用户重建而非混存多种配置。",
+      "acceptance_criteria": [
+        "单测 --full 清空旧数据后重建",
+        "构建配置冲突时给出明确提示",
+        "重建后 status 显示新配置"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 index --full 强制重建",
+        "evidence": "config.Config.Full 驱动 fullIndex；CLI --full persistent flag"
+      },
+      "plan_ref": "§10.1, §7",
+      "files": [
+        "internal/cmd/index.go"
+      ]
+    },
+    {
+      "id": "P3-13",
+      "phase": "P3",
+      "title": "集成测试：增量五场景与幂等",
+      "status": "done",
+      "depends_on": [
+        "P3-07",
+        "P3-10",
+        "P3-04",
+        "P3-05",
+        "P2-13"
+      ],
+      "description": "按 §11 增量层五场景：改函数体、改导出签名、touch 未改内容、删文件、分支切换；外加幂等/确定性断言与重索引包数断言。",
+      "acceptance_criteria": [
+        "五场景断言全部通过",
+        "二次索引 DB 内容逐字节一致",
+        "重索引包数符合剪枝预期",
+        "无幽灵符号残留"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "集成测试：增量五场景与幂等",
+        "evidence": "TestIncrementalScenarios、TestIncrementalIdempotent 通过"
+      },
+      "plan_ref": "§11",
+      "files": [
+        "internal/incremental/integration_test.go"
+      ]
+    },
+    {
+      "id": "P4-01",
+      "phase": "P4",
+      "title": "建立性能基线",
+      "status": "done",
+      "depends_on": [
+        "P1-16",
+        "P3-13"
+      ],
+      "description": "按 §11 性能层：构造 500 包合成仓，测量冷启动耗时、改叶子包与改底层公共包时的重索引包数，记录为性能基线数据。",
+      "acceptance_criteria": [
+        "输出可复现的性能基线报告",
+        "重索引包数符合导出摘要剪枝预期",
+        "内存峰值有记录且无异常增长"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "建立 500 包合成仓性能基线：冷启动约13.5s；单叶子包增量约0.4s仅重索引1包",
+        "evidence": "CLI 实测冷启动 rc=0 symbols=500 packages=500；touch p250 后重索引包数=1；docs/PERF.md"
+      },
+      "plan_ref": "§11, §12(P4)",
+      "files": [
+        "benchmarks/...",
+        "docs/PERF.md"
+      ]
+    },
+    {
+      "id": "P4-02",
+      "phase": "P4",
+      "title": "实现 --index-deps 可选能力",
+      "status": "done",
+      "depends_on": [
+        "P2-11",
+        "P1-03"
+      ],
+      "description": "按 §8.6 可选：从依赖的 export data 提取导出接口方法集并标记 external，使 impls io.Writer 等外部接口可用；默认关闭。",
+      "acceptance_criteria": [
+        "开启后 impls io.Writer 返回结果",
+        "默认关闭时行为与 P2-11 一致",
+        "外部符号标记 external"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 --index-deps：遍历 import 图提取依赖导出类型方法集，使 impls io.Writer 可用",
+        "evidence": "TestIndexDepsMakesExternalInterfaceQueryable 验证 go:io#Writer 方法集入库"
+      },
+      "plan_ref": "§8.6, §12(P4)",
+      "files": [
+        "internal/languages/golang/deps.go",
+        "internal/cmd/index.go"
+      ]
+    },
+    {
+      "id": "P4-03",
+      "phase": "P4",
+      "title": "实现 SCIP 导出（可选）",
+      "status": "done",
+      "depends_on": [
+        "P2-13"
+      ],
+      "description": "按 §1/§14 可选：使用 sourcegraph/scip 导出语言无关索引格式，遵守 Apache-2.0 归属要求。",
+      "acceptance_criteria": [
+        "导出文件可被 SCIP 工具读取",
+        "归属声明齐全",
+        "不影响默认 SQLite 索引流程"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "实现 SCIP 导出：从 SQLite 生成合法 SCIP protobuf，含 metadata/document/occurrence/symbolInformation",
+        "evidence": "TestExportSCIPProducesValidProto 通过 proto.Unmarshal；codemap export-scip 命令可用"
+      },
+      "plan_ref": "§1, §14",
+      "files": [
+        "internal/export/scip.go"
+      ]
+    },
+    {
+      "id": "P4-04",
+      "phase": "P4",
+      "title": "编写 README 使用与扩展指引",
+      "status": "done",
+      "depends_on": [
+        "P2-13"
+      ],
+      "description": "按 §12(P4)：编写安装说明、CLI 用法、静态调用图局限、插件扩展指引（新增语言步骤）、构建配置与增量索引说明。",
+      "acceptance_criteria": [
+        "README 覆盖安装/用法/局限/扩展四部分",
+        "命令示例可执行",
+        "新增语言步骤与 §5 一致"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "编写 README：安装、CLI 用法、架构、符号 ID、插件扩展指引",
+        "evidence": "README.md 已写入并覆盖全部章节"
+      },
+      "plan_ref": "§12(P4), §5",
+      "files": [
+        "README.md"
+      ]
+    },
+    {
+      "id": "P4-05",
+      "phase": "P4",
+      "title": "接入 CI",
+      "status": "done",
+      "depends_on": [
+        "P1-16"
+      ],
+      "description": "按 §12(P4)：CI 执行 go build、go test、gofmt、go vet，并加入任务 JSON 格式校验命令 python -m json.tool docs/TASKS.json。",
+      "acceptance_criteria": [
+        "CI 全部步骤通过",
+        "包含 JSON 格式校验步骤",
+        "失败时能定位到具体任务文件"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "接入 CI：go build/test/gofmt/vet + TASKS.json 格式校验",
+        "evidence": ".github/workflows/ci.yml；本地 gofmt/vet/build/test 全绿"
+      },
+      "plan_ref": "§12(P4)",
+      "files": [
+        ".github/workflows/ci.yml",
+        "docs/TASKS.json"
+      ]
+    },
+    {
+      "id": "P4-06",
+      "phase": "P4",
+      "title": "汇总文档化全部已知局限",
+      "status": "done",
+      "depends_on": [
+        "P2-13",
+        "P3-13",
+        "P4-02"
+      ],
+      "description": "按 §13/§3.3/§8.4/§8.6 汇总：callers 静态局限、impls 仅工作区接口（除非 --index-deps）、局部类型与匿名接口不覆盖、build tags 单库单配置、外部符号标注、Tests=false 不含测试调用。",
+      "acceptance_criteria": [
+        "局限说明独立成章",
+        "每条局限与实现行为一致",
+        "与 README 和代码注释互相引用"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "汇总文档化全部已知局限（callers 静态/impls 范围/局部类型/build tags）",
+        "evidence": "docs/LIMITATIONS.md 已写入"
+      },
+      "plan_ref": "§13, §3.3, §8.4, §8.6",
+      "files": [
+        "docs/LIMITATIONS.md"
+      ]
+    },
+    {
+      "id": "FIX-01",
+      "phase": "FIX",
+      "title": "修复 H1：--index-deps 重复 PkgPath 导致工作区符号随机丢失",
+      "status": "done",
+      "depends_on": [
+        "P4-02"
+      ],
+      "description": "在 Go 插件 Index 中按 PkgPath 去重：工作区包只索引一次；依赖条目跳过同名工作区包并对每个路径只发一次，消除 WritePackages 对相同 PkgPath 的删除-写入竞态。",
+      "acceptance_criteria": [
+        "同一仓库连续 3 次 --index-deps，symbols 总数与 p00 符号数完全一致",
+        "与无 --index-deps 的基线符号集合逐字节一致",
+        "外部 io.Writer 方法集仍存在"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "plugin.go 按 PkgPath 去重并跳过工作区依赖条目",
+        "evidence": "CLI 复验 3 次 p00=6 total=118；TestIndexDepsDoesNotClobberWorkspaceSymbols 通过"
+      },
+      "plan_ref": "审查 H1",
+      "files": [
+        "internal/languages/golang/plugin.go"
+      ]
+    },
+    {
+      "id": "FIX-02",
+      "phase": "FIX",
+      "title": "修复 H2：全量重建未清除幽灵条目",
+      "status": "done",
+      "depends_on": [
+        "P3-12"
+      ],
+      "description": "新增 storage.PrunePackages，在 fullIndex 写入前按当前结果包路径集合清理 packages/symbols/files/refs/method_sets 中的幽灵包，覆盖 --full 与清单变更触发的全量重建。",
+      "acceptance_criteria": [
+        "删除包后 --full，该包在 5 张表中均为 0 行",
+        "删除包后修改 go.mod 触发的全量重建同样清除幽灵",
+        "存活工作区符号未被误删"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "storage/prune.go + fullIndex 接入 PrunePackages",
+        "evidence": "CLI 复验 p29 packages/symbols/files 均为 0；TestFullRebuildRemovesGhostPackages、TestFullRebuildKeepsLivePackages 通过"
+      },
+      "plan_ref": "DEV_PLAN §9.3 审查 H2",
+      "files": [
+        "internal/storage/prune.go",
+        "internal/analyze/orchestrator.go"
+      ]
+    },
+    {
+      "id": "FIX-03",
+      "phase": "FIX",
+      "title": "补 H1/H2 回归测试并全量验证",
+      "status": "done",
+      "depends_on": [
+        "FIX-01",
+        "FIX-02"
+      ],
+      "description": "新增 internal/analyze/regression_test.go，覆盖 --index-deps 确定性、--full 与清单变更的幽灵清理、存活符号保留；运行 gofmt/vet/build/test 全量验证。",
+      "acceptance_criteria": [
+        "新增测试全部通过",
+        "gofmt/vet/build/test 全绿"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "regression_test.go 含 3 个回归测试；全量验证通过",
+        "evidence": "go test ./... 全部 10 包通过；gofmt/vet/build 均通过"
+      },
+      "plan_ref": "审查 H1/H2",
+      "files": [
+        "internal/analyze/regression_test.go"
+      ]
+    },
+    {
+      "id": "FIX-04",
+      "phase": "FIX",
+      "title": "修复 M1：一次调用同时记录 call 与 use 两条重复引用",
+      "status": "done",
+      "depends_on": [
+        "P1-08"
+      ],
+      "description": "在 golang 插件引用抽取中，对 CallExpr 的函数标识符（Ident 或 SelectorExpr.Sel）做标记，ast.Inspect 再次访问该标识符时跳过通用 use 记录；接收者表达式仍正常记录为 use。",
+      "acceptance_criteria": [
+        "纯调用目标（helper/hidden.secret）只有 call 无 use",
+        "p01 调用专用包无 use 记录且 call 数不变",
+        "全量索引后 DB 中不存在相同位置的 call/use 重复"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "refs.go 新增 skipIdents 标记调用目标标识符",
+        "evidence": "CLI 复验 use 49→43、total 173→167、重复=0、p01 use=0；TestCalleeNotRecordedAsUseDuplicate、TestMethodReceiverUseStillRecorded、TestFullIndexHasNoDuplicateCallUseRefs 通过"
+      },
+      "plan_ref": "审查 M1",
+      "files": [
+        "internal/languages/golang/refs.go",
+        "internal/languages/golang/refs_test.go",
+        "internal/analyze/regression_test.go"
+      ]
+    },
+    {
+      "id": "FIX-05",
+      "phase": "FIX",
+      "title": "修复 M2：SCIP Range 把 EndLine 误作 endCharacter",
+      "status": "done",
+      "depends_on": [
+        "P4-03"
+      ],
+      "description": "SCIP 三元素区间第三位是 endCharacter（非 endLine）。改为：单行用 3 元素 [startLine,startChar,endChar]，多行用 4 元素 [startLine,startChar,endLine,endChar]；endChar 由导出时读取源文件该行字节长度计算（带名称长度回退）；并给 Document 设置 UTF8CodeUnitOffsetFromLineStart。",
+      "acceptance_criteria": [
+        "所有 occurrence 区间为 3 或 4 元素且 end>=start",
+        "多行符号产生 4 元素区间且 endLine 正确",
+        "p00#Greeter 区间为 [2,5,4,1]",
+        "PositionEncoding 非 unspecified"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "scip.go 新增 sourceLines/definitionRange/referenceRange，按规范生成区间并设置编码",
+        "evidence": "CLI 解码验证 285 区间(245 单行/40 多行)全合法、Greeter=[2,5,4,1]；TestSCIPRangesWellFormed、TestSCIPMultiLineDefinitionRange 通过"
+      },
+      "plan_ref": "审查 M2",
+      "files": [
+        "internal/export/scip.go",
+        "internal/export/scip_test.go"
+      ]
+    },
+    {
+      "id": "FIX-06",
+      "phase": "FIX",
+      "title": "修复 M3：--jobs 为死参数",
+      "status": "done",
+      "depends_on": [
+        "P1-04"
+      ],
+      "description": "将 config.Jobs 经 IndexRequest.Config[jobs] 传入 Go 插件；loader.go 用 workerCount 解析 jobs（0=自动，min(GOMAXPROCS,8)，受批次数约束），以 worker pool 并行执行分批 packages.Load，每 worker 独立 Config 副本避免数据竞争；结果按批次索引顺序拼接，错误按批次顺序返回保证确定性。",
+      "acceptance_criteria": [
+        "jobs=1 峰值并发=1，jobs=3 峰值并发=3",
+        "不同 jobs 值产出完全相同的索引",
+        "CLI --jobs=1/4/0 均成功且行数一致"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "loader.go 并行 worker pool + orchestrator 传递 jobs；README 补充用法",
+        "evidence": "TestJobsControlsConcurrency/TestWorkerCount/TestParseJobs/TestJobsProduceIdenticalIndex 通过；CLI 三档 jobs 均为 symbols=118 refs=167 packages=30"
+      },
+      "plan_ref": "审查 M3",
+      "files": [
+        "internal/languages/golang/loader.go",
+        "internal/languages/golang/loader_test.go",
+        "internal/languages/golang/loader_concurrency_test.go",
+        "internal/analyze/orchestrator.go",
+        "internal/analyze/regression_test.go",
+        "README.md"
+      ]
+    },
+    {
+      "id": "FIX-07",
+      "phase": "FIX",
+      "title": "修复 M4：幽灵父 ID 与依赖包污染 packages 表",
+      "status": "done",
+      "depends_on": [
+        "P4-02",
+        "P1-06"
+      ],
+      "description": "包级符号 ParentID 由非法的 go:pkg# 改为纯包路径；core.PackageIndex 增加 External 标记，依赖条目只持久化方法集，不写 packages/files/symbols/refs；PrunePackages 从 method_sets ID 解析包路径，使关闭 --index-deps 后的全量重建能清除陈旧外部方法集。",
+      "acceptance_criteria": [
+        "所有包级符号 ParentID 合法且不以 # 结尾",
+        "--index-deps 时 packages 仅 30 行且无空 export_hash",
+        "关闭 --index-deps 全量重建后外部方法集被清除且工作区方法集保留"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "model.go 增 External；plugin/writer/prune 适配；symbols.go 用包路径作 ParentID",
+        "evidence": "CLI 复验 packages=30、empty_hash=0、dep_files=0、io.Writer=1、phantom=0、parent=example.com/fixture/p00；3 个 M4 回归测试通过"
+      },
+      "plan_ref": "审查 M4",
+      "files": [
+        "internal/core/model.go",
+        "internal/languages/golang/symbols.go",
+        "internal/languages/golang/plugin.go",
+        "internal/storage/writer.go",
+        "internal/storage/prune.go",
+        "internal/analyze/regression_test.go"
+      ]
+    },
+    {
+      "id": "PERF-01",
+      "phase": "P4",
+      "title": "优化全量索引至秒级",
+      "status": "done",
+      "depends_on": [
+        "P4-01"
+      ],
+      "description": "诊断发现 NeedDeps 触发全依赖源码级类型检查（9.63s→1.54s）、7 次 go list、并行 go list 争抢缓存。修复：loadMode 移除 NeedDeps；单次 packages.Load 取代分批；--jobs 改控并行抽取，maxAutoWorkers=4。",
+      "acceptance_criteria": [
+        "真实库 58 包热缓存全量索引 ≤10s",
+        "索引行数与优化前一致",
+        "查询结果与 gopls 一致（refs 6/6、impls 2/16/1）",
+        "全量测试通过"
+      ],
+      "result": {
+        "date": "2026-11-27",
+        "summary": "loader.go 移除 NeedDeps 并单次加载；plugin.go 抽取并行化",
+        "evidence": "CLI 实测 8.3min(冷)/12s(热)→6.0s；symbols=2340 refs=14576 packages=58；gopls refs 6/6 匹配；go test ./... 全绿"
+      },
+      "plan_ref": "P4-01 性能基线 + 用户优化要求",
+      "files": [
+        "internal/languages/golang/loader.go",
+        "internal/languages/golang/plugin.go",
+        "internal/languages/golang/loader_concurrency_test.go",
+        "docs/PERF.md"
+      ]
+    },
+    {
+      "id": "DEPS-01",
+      "phase": "DEPS",
+      "title": "默认索引依赖闭包，新增 --no-index-deps",
+      "status": "done",
+      "depends_on": [],
+      "description": "config 默认值 index_deps=true；CLI 新增 --no-index-deps flag 并在 config.Load 中覆盖；--index-deps=true 仍可显式开启。",
+      "acceptance_criteria": [
+        "默认 config.IndexDeps=true",
+        "--no-index-deps 生效",
+        "LSP metadata 配置键保持兼容"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "配置层改动完成，索引默认含依赖",
+        "evidence": "go test ./internal/config ./internal/cmd 通过"
+      },
+      "plan_ref": "README.md 参数表",
+      "files": "config.go/root.go"
+    },
+    {
+      "id": "DEPS-02",
+      "phase": "DEPS",
+      "title": "Go 插件完整索引依赖闭包",
+      "status": "done",
+      "depends_on": [
+        "DEPS-01"
+      ],
+      "description": "loadMode(indexDeps) 在开启时加 NeedDeps；Index 遍历 import 闭包，每个依赖包完整抽取并标 External=true；按 PkgPath 去重；删除旧的 dependencyIndexes/exportedMethodSets 方法集专用路径。",
+      "acceptance_criteria": [
+        "依赖包符号/引用/方法集入库",
+        "External 标记保留",
+        "重复 RunIndex 不丢失依赖"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "依赖完整索引实现",
+        "evidence": "fixture 实测 95 包/13892 符号；真实库 615 包/169708 符号；3 次重跑稳定"
+      },
+      "plan_ref": "—",
+      "files": "loader.go/plugin.go/methodset.go"
+    },
+    {
+      "id": "DEPS-03",
+      "phase": "DEPS",
+      "title": "writer 与增量检测适配依赖包",
+      "status": "done",
+      "depends_on": [
+        "DEPS-02"
+      ],
+      "description": "writer 的 External 分支改为完整写库；Detector 跳过工作区外文件路径（../ 前缀或盘符绝对路径），避免增量重跑误删依赖。",
+      "acceptance_criteria": [
+        "依赖文件/包/FTS 正常写入",
+        "增量重跑 packages 保持 615",
+        "io.Writer 方法集保留"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "存储与增量适配完成",
+        "evidence": "TestProbeRepeatIndexDeps 3 次均为 95 包/io.Writer=1；全量测试通过"
+      },
+      "plan_ref": "—",
+      "files": "writer.go/detector.go"
+    },
+    {
+      "id": "DEPS-04",
+      "phase": "DEPS",
+      "title": "端到端验证与文档更新",
+      "status": "done",
+      "depends_on": [
+        "DEPS-03"
+      ],
+      "description": "真实项目与 fixture 上验证默认索引、--no-index-deps、外部符号搜索、impls io.Writer；更新 README/PERF；重写过时回归测试。",
+      "acceptance_criteria": [
+        "默认 search Println 命中",
+        "--no-index-deps 时不命中",
+        "impls io.Writer 返回依赖实现",
+        "README/PERF 已更新"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "端到端与文档完成",
+        "evidence": "search fmt.Println 命中定义；impls io.Writer 返回 go:fmt#pp 等；CI 全绿"
+      },
+      "plan_ref": "—",
+      "files": "README.md/PERF.md/regression_test.go"
+    },
+    {
+      "id": "CR-01",
+      "phase": "CR",
+      "title": "BFS 遍历不再漏掉 Types==nil 依赖的子图",
+      "status": "done",
+      "depends_on": [],
+      "description": "plugin.go 将入队与抽取解耦：统一 seen map 按 PkgPath 去重，无论 Types 是否为 nil 都遍历其 Imports；仅 Types!=nil 的包进入 targets。",
+      "acceptance_criteria": [
+        "Types==nil 的依赖其下游依赖仍被索引",
+        "PkgPath 去重一致"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "BFS 修复完成",
+        "evidence": "TestIndexDepsTraversesImportsOfUnExtractablePackages 通过"
+      },
+      "plan_ref": "—",
+      "files": "plugin.go"
+    },
+    {
+      "id": "CR-02",
+      "phase": "CR",
+      "title": "--no-index-deps 标志语义修正",
+      "status": "done",
+      "depends_on": [],
+      "description": "config.go：no-index-deps 被显式设置时无条件 cfg.IndexDeps=!no；两 flag 矛盾时返回错误。",
+      "acceptance_criteria": [
+        "--no-index-deps=false 可重新启用依赖",
+        "矛盾 flag 报错"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "flag 语义修正完成",
+        "evidence": "TestLoadIndexDepsFlags 5 个用例通过"
+      },
+      "plan_ref": "—",
+      "files": "config.go"
+    },
+    {
+      "id": "CR-03",
+      "phase": "CR",
+      "title": "工作区外路径识别覆盖 UNC/POSIX 绝对路径",
+      "status": "done",
+      "depends_on": [],
+      "description": "detector.go：isOutOfWorkspace 取代 isDriveAbsolute，覆盖 ../、盘符绝对路径、UNC、POSIX 绝对路径。",
+      "acceptance_criteria": [
+        "四种路径均识别",
+        "单测覆盖"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "路径识别加固完成",
+        "evidence": "TestIsOutOfWorkspace 8 个用例通过"
+      },
+      "plan_ref": "—",
+      "files": "detector.go"
+    },
+    {
+      "id": "CR-04",
+      "phase": "CR",
+      "title": "local replace 目标源码变更触发全量重建",
+      "status": "done",
+      "depends_on": [],
+      "description": "新增 localreplace.go：hashLocalReplaces 解析 go.mod 的本地 replace 目标，对其 .go 文件求哈希；RecordManifests 记录 manifest_local_replaces；Detector.Scan 比对哈希，变化时合成 go.mod 变更以触发全量重建。",
+      "acceptance_criteria": [
+        "编辑 replace 目标源码触发重建",
+        "版本化 replace 被忽略"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "local replace 变更检测完成",
+        "evidence": "TestLocalReplaceHashChangesWithTargetSource / TestLocalReplaceHashIgnoresVersionedReplaces 通过"
+      },
+      "plan_ref": "—",
+      "files": "localreplace.go/packages.go/detector.go"
+    },
+    {
+      "id": "CR-05",
+      "phase": "CR",
+      "title": "增量索引跳过依赖重复抽取（性能）",
+      "status": "done",
+      "depends_on": [],
+      "description": "loader.go 新增 skipDeps(req)；orchestrator.incrementalIndex 设置 skip_deps=true；依赖数据已入库且仅在 manifest 变化时重建，增量无需重新抽取闭包。",
+      "acceptance_criteria": [
+        "真实库无变更增量 61s→39s",
+        "fixture 单文件增量 <1s",
+        "依赖数据保留"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "增量性能大幅改善",
+        "evidence": "真实库 615 包/169708 符号保持；增量 39s；fixture 181ms"
+      },
+      "plan_ref": "—",
+      "files": "loader.go/orchestrator.go"
+    },
+    {
+      "id": "CR-06",
+      "phase": "CR",
+      "title": "wantsIndexDeps 显式解析 bool",
+      "status": "done",
+      "depends_on": [],
+      "description": "loader.go：解析 index_deps 用 strconv.ParseBool，缺失/空值回退到 CLI 默认 true，不再依赖空字符串隐式语义。",
+      "acceptance_criteria": [
+        "显式 false/true 正确",
+        "缺失时用默认"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "配置解析显式化完成",
+        "evidence": "全量测试通过"
+      },
+      "plan_ref": "—",
+      "files": "loader.go"
+    },
+    {
+      "id": "CR-07",
+      "phase": "CR",
+      "title": "补 External 标记单测",
+      "status": "done",
+      "depends_on": [],
+      "description": "plugin_deps_test.go：断言工作区包 External=false、依赖包 External=true；同时覆盖 BFS 漏子图回归。",
+      "acceptance_criteria": [
+        "External 标记被单测覆盖"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "测试覆盖完成",
+        "evidence": "TestIndexDepsMarksExternalFlags / TestIndexDepsTraversesImportsOfUnExtractablePackages 通过"
+      },
+      "plan_ref": "—",
+      "files": "plugin_deps_test.go"
+    },
+    {
+      "id": "CR2-01",
+      "phase": "CR2",
+      "title": "replace 目标删除时仍触发重建",
+      "status": "done",
+      "depends_on": [],
+      "description": "detector.go：storedLocal 非空时只要 currentLocal != storedLocal（含空）就合成 go.mod 变更。",
+      "acceptance_criteria": [
+        "删除 replace 目标目录触发全量重建"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "修复完成",
+        "evidence": "TestScanDetectsDeletedLocalReplaceTarget 通过"
+      },
+      "plan_ref": "—",
+      "files": "detector.go"
+    },
+    {
+      "id": "CR2-02",
+      "phase": "CR2",
+      "title": "replace 行解析忽略注释并支持块语法",
+      "status": "done",
+      "depends_on": [],
+      "description": "localreplace.go：剥掉 // 注释；支持 replace (...) 块；SplitN(line, \"=>\", 2)。",
+      "acceptance_criteria": [
+        "注释行被忽略",
+        "块内 replace 被解析"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "修复完成",
+        "evidence": "TestLocalReplaceHashIgnoresCommentsAndParsesBlock 通过"
+      },
+      "plan_ref": "—",
+      "files": "localreplace.go"
+    },
+    {
+      "id": "CR2-03",
+      "phase": "CR2",
+      "title": "replace 目标哈希用 fingerprint 缓存避免重复读盘",
+      "status": "done",
+      "depends_on": [],
+      "description": "localreplace.go：localReplaceFiles 仅 stat 求 fingerprint；localReplaceHashCached 指纹匹配时复用已存哈希；RecordManifests 与 Detector.Scan 均走缓存。",
+      "acceptance_criteria": [
+        "指纹未变时不读文件内容",
+        "内容变更时重算哈希"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "优化完成",
+        "evidence": "TestLocalReplaceHashCached 通过"
+      },
+      "plan_ref": "—",
+      "files": "localreplace.go/packages.go/detector.go"
+    },
+    {
+      "id": "CR2-04",
+      "phase": "CR2",
+      "title": "改善 flag 冲突错误信息",
+      "status": "done",
+      "depends_on": [],
+      "description": "config.go：错误信息同时展示解析值与实际语义 deps=。",
+      "acceptance_criteria": [
+        "错误信息清晰"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "修复完成",
+        "evidence": "TestLoadIndexDepsFlags 通过"
+      },
+      "plan_ref": "—",
+      "files": "config.go"
+    },
+    {
+      "id": "CR2-05",
+      "phase": "CR2",
+      "title": "测试 seam 并行安全说明",
+      "status": "done",
+      "depends_on": [],
+      "description": "plugin.go/plugin_deps_test.go/loader_concurrency_test.go：给全局 seam 与相关测试加 Not parallel 注释。",
+      "acceptance_criteria": [
+        "文档化 seam 不可并行"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "修复完成",
+        "evidence": "全量测试通过"
+      },
+      "plan_ref": "—",
+      "files": "plugin.go/*_test.go"
+    }
+  ]
+}

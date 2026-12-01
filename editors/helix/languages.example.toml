@@ -1,0 +1,17 @@
+# Helix: ~/.config/helix/languages.toml (or <project>/.helix/languages.toml)
+# Replace /abs/path/to/codemap-lsp with the real binary path.
+
+[language-server.codemap]
+command = "/abs/path/to/codemap-lsp"
+args = []
+
+[[language]]
+name = "go"
+roots = ["go.mod", ".git"]
+
+# Coexist with gopls: codemap handles browse-only requests, gopls keeps
+# completion and diagnostics.
+language-servers = [
+  { name = "codemap", only-features = ["goto-definition", "goto-reference", "goto-implementation", "document-symbols", "workspace-symbols", "hover"] },
+  "gopls",
+]

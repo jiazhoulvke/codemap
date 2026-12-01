@@ -1,0 +1,81 @@
+package incremental
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/jiazhoulvke/codemap/internal/storage"
+)
+
+func TestAffectedPackagesKnownAndNew(t *testing.T) {
+	db, dir := newTestTree(t)
+	addFile(t, db, dir, "a.go", "package a\n", "example.com/a")
+
+	pkgs, err := AffectedPackages(dir, db, []Change{{Path: "a.go", Kind: "modified"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 1 || pkgs[0] != "example.com/a" {
+		t.Fatalf("known file packages = %v", pkgs)
+	}
+
+	// A new file with no files-table row is mapped through file=... loading.
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/x\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "new.go"), []byte("package x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pkgs, err = AffectedPackages(dir, db, []Change{{Path: "new.go", Kind: "new"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkgs) != 1 || pkgs[0] != "example.com/x" {
+		t.Fatalf("new file packages = %v", pkgs)
+	}
+}
+
+func TestFindImporters(t *testing.T) {
+	db, _ := newTestTree(t)
+	for _, row := range [][3]string{
+		{"example.com/a", `["example.com/base"]`, "h1"},
+		{"example.com/b", `["example.com/base","fmt"]`, "h2"},
+		{"example.com/c", `["fmt"]`, "h3"},
+	} {
+		if _, err := db.Exec(
+			`INSERT INTO packages(pkg_path,language,export_hash,deps,ill_typed,indexed_at) VALUES(?,?,?,?,0,1)`,
+			row[0], "go", row[2], row[1],
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := FindImporters(db, "example.com/base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "example.com/a" || got[1] != "example.com/b" {
+		t.Fatalf("importers = %v", got)
+	}
+}
+
+func TestConfigChangedAndManifest(t *testing.T) {
+	db, _ := newTestTree(t)
+	if err := storage.SetMeta(db, "build_tags", "linux"); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := ConfigChanged(db, map[string]string{"build_tags": "linux"})
+	if err != nil || changed {
+		t.Fatalf("same config changed=%v err=%v", changed, err)
+	}
+	changed, err = ConfigChanged(db, map[string]string{"build_tags": "darwin"})
+	if err != nil || !changed {
+		t.Fatalf("different config changed=%v err=%v", changed, err)
+	}
+	if !IsManifestChange([]Change{{Path: "go.mod", Kind: "modified"}}) {
+		t.Fatal("go.mod change must be detected")
+	}
+	if IsManifestChange([]Change{{Path: "a.go", Kind: "modified"}}) {
+		t.Fatal("plain source change must not be a manifest change")
+	}
+}

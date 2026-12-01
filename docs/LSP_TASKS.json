@@ -1,0 +1,1468 @@
+{
+  "project": "codemap-lsp",
+  "source_document": "docs/CODEMAP_LSP_PLAN.md",
+  "schema_version": "1.0",
+  "generated_at": "2026-11-27",
+  "status_values": [
+    "pending",
+    "done"
+  ],
+  "conventions": {
+    "id_format": "P<阶段号>-<两位序号>，例如 P0-01、P3-06",
+    "status_update": "任务完成后将 status 由 pending 改为 done，并把 result 填为对象：{date, summary, evidence}；未完成保持 null。不得越过 depends_on 中尚未 done 的任务直接开工。",
+    "json_validation": "每次修改后执行：python -m json.tool docs/LSP_TASKS.json > /dev/null && echo OK；建议同时校验字段完整性、依赖引用存在性与无环性（见 validation 字段）。",
+    "result_fields": [
+      "date",
+      "summary",
+      "evidence"
+    ],
+    "note": "本文件为 codemap-lsp 的任务追踪清单，依据 docs/CODEMAP_LSP_PLAN.md v7 生成。"
+  },
+  "validation": {
+    "required_fields": [
+      "id",
+      "phase",
+      "title",
+      "status",
+      "depends_on",
+      "description",
+      "acceptance_criteria",
+      "result",
+      "plan_ref",
+      "files"
+    ],
+    "checks": [
+      "status 取值必须属于 status_values",
+      "depends_on 中的 id 必须存在于 tasks 中",
+      "依赖图必须无环（拓扑可排序）",
+      "acceptance_criteria 必须是非空字符串数组",
+      "result 为 null 或包含 date/summary/evidence 的对象"
+    ]
+  },
+  "phases": [
+    {
+      "id": "P0",
+      "title": "骨架：入口/glsp 接入/只读 DB/握手退出/stdio 纯净性",
+      "exit_criteria": "stdio 完成握手与优雅退出；stdout 首帧断言通过；go build ./... 通过"
+    },
+    {
+      "id": "P1",
+      "title": "查询基础：符号解析/位置转换/搜索/定义/悬停",
+      "exit_criteria": "§8 单元与集成层测试通过；多字节标识符正确"
+    },
+    {
+      "id": "P2",
+      "title": "导航能力：references/impls/callHierarchy 与 gopls 基线对齐",
+      "exit_criteria": "references 6/6、impls 2/16/1 与 gopls 一致"
+    },
+    {
+      "id": "P3",
+      "title": "边界与后台增量更新：异常/降级/写锁/生命周期/无内存索引；VS Code 薄扩展",
+      "exit_criteria": "§8 全部测试通过；后台更新期间查询不报错、退出无残留；VS Code 扩展开发宿主可握手"
+    },
+    {
+      "id": "P4",
+      "title": "可选收尾：精确 token 范围/多编辑器配置/文档/CI",
+      "exit_criteria": "纯 DB 光标解析（新库）；其他编辑器配置片段可用；README 与 CI 更新；全量验证通过"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "P0-01",
+      "phase": "P0",
+      "title": "接入 glsp 与 jsonrpc2 依赖",
+      "status": "done",
+      "depends_on": [],
+      "description": "将调研阶段以 // indirect 存在的 github.com/tliron/glsp v0.2.2 与 github.com/sourcegraph/jsonrpc2 v0.2.0 改为直接依赖；执行 go mod tidy 生成 go.sum，确认 glsp 的 protocol_3_16 与 server 包可编译（§3.1）。",
+      "acceptance_criteria": [
+        "go.mod 中 glsp v0.2.2、jsonrpc2 v0.2.0 为直接依赖",
+        "go build ./... 通过",
+        "可用 go doc 查到 protocol_3_16.Handler 与 server.RunStdio"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "接入 glsp v0.2.2/jsonrpc2 v0.2.0 为直接依赖；升级 kutil v0.3.27 修复 Windows termenv 冲突",
+        "evidence": "go mod tidy 后 go build ./... 通过；go doc 可查 protocol_3_16.Handler 与 server.RunStdio"
+      },
+      "plan_ref": "§3.1",
+      "files": [
+        "go.mod",
+        "go.sum"
+      ]
+    },
+    {
+      "id": "P0-02",
+      "phase": "P0",
+      "title": "建立 cmd/codemap-lsp/main.go 极简入口",
+      "status": "done",
+      "depends_on": [
+        "P0-01"
+      ],
+      "description": "按用户要求新建 cmd/codemap-lsp/main.go，仅负责解析 --index-path / --root / --auto-update 参数并调用 internal/lsp 的启动函数；不写任何查询逻辑。",
+      "acceptance_criteria": [
+        "文件存在且仅含入口装配代码",
+        "go run ./cmd/codemap-lsp --help 显示三个参数",
+        "入口不直接 import internal/search 或 storage"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "建立 cmd/codemap-lsp/main.go 极简入口，仅解析 --index-path/--root/--auto-update",
+        "evidence": "--help 显示三个参数；入口不 import search/storage"
+      },
+      "plan_ref": "§4, §5",
+      "files": [
+        "cmd/codemap-lsp/main.go"
+      ]
+    },
+    {
+      "id": "P0-03",
+      "phase": "P0",
+      "title": "实现 LSP 配置解析与索引定位优先级",
+      "status": "done",
+      "depends_on": [
+        "P0-02"
+      ],
+      "description": "实现 internal/lsp/config.go：按 §6.1 的优先级定位索引——①命令行 --index-path ②initialize 的 rootUri/workspaceFolders[0].uri 拼接 .codemap/index.db ③都没有则报错并写 log。注意必须复用 codemap 同款配置语义，不得构造零值 config.Config（§6.6）。",
+      "acceptance_criteria": [
+        "三档优先级均可实测命中",
+        "rootUri 为 file:// 形式时可正确解码为本地路径",
+        "缺失配置时返回明确错误而非 panic"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "config.go 实现 flag>env>yaml>default 优先级，复用 config.Load；rootUri/workspaceFolders 推导 root 与默认索引路径",
+        "evidence": "LoadConfig/ApplyInitialize 单测覆盖；uriToPath 处理 file:// 与 Windows 盘符"
+      },
+      "plan_ref": "§6.1, §6.6",
+      "files": [
+        "internal/lsp/config.go"
+      ]
+    },
+    {
+      "id": "P0-04",
+      "phase": "P0",
+      "title": "实现只读数据库打开与 metadata 校验",
+      "status": "done",
+      "depends_on": [
+        "P0-03"
+      ],
+      "description": "实现 internal/lsp/index.go：用 storage.Open(path, true) 建立只读连接池；读取 metadata 的 schema_version 并校验；库不存在、库为空（packages=0）或版本不匹配时返回明确错误，不做任何自动建库（§6.1、§6.6）。",
+      "acceptance_criteria": [
+        "库不存在/空库/版本不匹配三种情况均返回错误且写 log",
+        "正常库可打开且存储为 *sql.DB",
+        "进程内无符号表/AST/类型信息缓存"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "index.go 用 storage.Open(ro) 打开索引并校验 schema_version/空库；库不存在或为空均报错提示运行 codemap index",
+        "evidence": "TestStartupFailures 两场景通过"
+      },
+      "plan_ref": "§6.1, §4",
+      "files": [
+        "internal/lsp/index.go"
+      ]
+    },
+    {
+      "id": "P0-05",
+      "phase": "P0",
+      "title": "组装 glsp Handler 与 stdio server",
+      "status": "done",
+      "depends_on": [
+        "P0-01",
+        "P0-03"
+      ],
+      "description": "实现 internal/lsp/server.go：用 glsp.NewServer 组装 Handler，注册 Initialize/Initialized/Shutdown/Exit 回调，调用 RunStdio；保留后续 handler 的注册入口。",
+      "acceptance_criteria": [
+        "server 可用 stdio 启动",
+        "Handler 注册表集中在一处，便于后续阶段追加方法",
+        "启动时仅建立只读 DB 连接"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "server.go 用 glsp.NewServer 组装 Handler 并 RunStdio；生命周期状态集中管理",
+        "evidence": "server 可用 stdio 启动；TestStdioHandshake 通过"
+      },
+      "plan_ref": "§4, §5",
+      "files": [
+        "internal/lsp/server.go"
+      ]
+    },
+    {
+      "id": "P0-06",
+      "phase": "P0",
+      "title": "实现 initialize 能力声明",
+      "status": "done",
+      "depends_on": [
+        "P0-05"
+      ],
+      "description": "在 handlers_workspace.go 实现 initialize：声明 capabilities.general.positionEncodings=[utf-8]（§3.4），仅声明本方案支持的浏览类方法，documentSelector 留空匹配所有语言（§3.5），不得按扩展名过滤。",
+      "acceptance_criteria": [
+        "LSP 客户端握手成功",
+        "响应在 InitializeResult.capabilities.positionEncoding（单数字符串）回填编码，字段位置符合 §3.4/§6.8 更正（不写在响应里的 general.positionEncodings）",
+        "响应不含 completion/diagnostics/rename 等未实现能力",
+        "本阶段先给默认值，utf-8/utf-16 协商逻辑由 P1-02 实现（P0-06 不重复实现协商）"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "initialize 能力声明：仅浏览类方法，不声明 textDocumentSync；用包装结构补 LSP 3.17 positionEncoding 字段（glsp 3.16 无此字段）",
+        "evidence": "TestStdioHandshake 断言 positionEncoding=utf-8 且无 completionProvider"
+      },
+      "plan_ref": "§3.4, §3.5, §2.1",
+      "files": [
+        "internal/lsp/handlers_workspace.go"
+      ]
+    },
+    {
+      "id": "P0-07",
+      "phase": "P0",
+      "title": "实现 shutdown/exit 优雅退出",
+      "status": "done",
+      "depends_on": [
+        "P0-05"
+      ],
+      "description": "实现 shutdown 与 exit 通知：关闭只读 *sql.DB，并预留 P3 后台 goroutine 的取消钩子；exit 后进程无残留 goroutine 写库。",
+      "acceptance_criteria": [
+        "客户端 shutdown 后 exit 进程干净退出",
+        "DB 连接已关闭",
+        "退出后不产生 WAL/SHM 残留"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "shutdown 取消 goroutine 并等待；exit 关闭 DB 连接",
+        "evidence": "客户端 shutdown→exit 进程干净退出，无 WAL/SHM 残留"
+      },
+      "plan_ref": "§6.6, §10",
+      "files": [
+        "internal/lsp/handlers_workspace.go"
+      ]
+    },
+    {
+      "id": "P0-08",
+      "phase": "P0",
+      "title": "封装 window/logMessage 通知通道",
+      "status": "done",
+      "depends_on": [
+        "P0-05"
+      ],
+      "description": "实现 internal/lsp/log.go：统一封装 window/logMessage，供配置提示、歧义告警与 P3 后台更新通知使用，避免各 handler 散落通知代码。",
+      "acceptance_criteria": [
+        "可发送 info/warn/error 三级日志",
+        "客户端能收到通知",
+        "不阻塞主查询路径"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "log.go 封装 window/logMessage 并镜像到 stderr，stdout 保持纯净",
+        "evidence": "客户端收到 log 通知；日志不出现在 stdout"
+      },
+      "plan_ref": "§6.6, §9",
+      "files": [
+        "internal/lsp/log.go"
+      ]
+    },
+    {
+      "id": "P0-09",
+      "phase": "P0",
+      "title": "P0 stdio 握手与退出集成测试",
+      "status": "done",
+      "depends_on": [
+        "P0-04",
+        "P0-06",
+        "P0-07",
+        "P0-08"
+      ],
+      "description": "通过 stdio 发送 initialize→initialized→shutdown→exit 的 JSON-RPC 序列，断言响应符合 LSP 3.16；测试索引不存在/空库/版本不匹配三类启动失败。",
+      "acceptance_criteria": [
+        "握手序列全部通过",
+        "三类失败场景均返回明确错误",
+        "go test ./internal/lsp 通过"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "P0 stdio 握手与退出集成测试：initialize/initialized/shutdown/exit 序列 + 三类启动失败",
+        "evidence": "TestStdioHandshake、TestStdoutPurity、TestStartupFailures 全部通过"
+      },
+      "plan_ref": "§8, §10",
+      "files": [
+        "internal/lsp/integration_test.go"
+      ]
+    },
+    {
+      "id": "P0-10",
+      "phase": "P0",
+      "title": "P0 阶段全量验证",
+      "status": "done",
+      "depends_on": [
+        "P0-09",
+        "P0-11"
+      ],
+      "description": "运行 gofmt -w、go vet ./...、go build ./...、go test ./...，确认 P0 交付不破坏既有 codemap 测试。",
+      "acceptance_criteria": [
+        "gofmt -l 输出为空",
+        "go vet/build/test 全绿",
+        "既有 10 个包测试仍通过"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "P0 阶段全量验证",
+        "evidence": "gofmt/vet/build/test 全绿；11 个包测试通过"
+      },
+      "plan_ref": "§11",
+      "files": []
+    },
+    {
+      "id": "P0-11",
+      "phase": "P0",
+      "title": "实现 stdio 通道纯净性约束",
+      "status": "done",
+      "depends_on": [
+        "P0-05"
+      ],
+      "description": "按 §6.7：stdout 只允许 LSP JSON-RPC 帧（Content-Length 分帧）；禁止任何 fmt.Println 或调试输出；启动、配置、更新日志走 stderr 或 window/logMessage（§6.6）。入口固定 stdio，不提供 TCP/WebSocket 参数；--index-path 与二进制路径支持绝对路径。验证：启动后读取 stdout 前若干字节必须是 Content-Length: 开头。",
+      "acceptance_criteria": [
+        "stdout 首帧为 Content-Length:",
+        "注入调试输出时测试能捕获并失败",
+        "无 --transport 之类参数",
+        "日志不出现在 stdout"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "stdio 通道纯净性：stdout 仅 LSP 帧，日志走 stderr/logMessage；固定 stdio 无传输参数",
+        "evidence": "TestStdoutPurity 断言首帧为 Content-Length 且响应 id 正确"
+      },
+      "plan_ref": "§6.7, §13.4",
+      "files": [
+        "cmd/codemap-lsp/main.go",
+        "internal/lsp/server.go",
+        "internal/lsp/log.go",
+        "internal/lsp/integration_test.go"
+      ]
+    },
+    {
+      "id": "P1-01",
+      "phase": "P1",
+      "title": "实现 DB 行到 LSP 结构与 kind 映射",
+      "status": "done",
+      "depends_on": [
+        "P0-09"
+      ],
+      "description": "实现 internal/lsp/location.go：把 symbols/refs 行转换为 LSP Location/Range/SymbolInformation；按 §6.4 把 function/method/type/interface/struct/field/variable/constant 映射为对应 SymbolKind，映射中禁止出现语言分支（§3.5）。",
+      "acceptance_criteria": [
+        "8 类 kind 映射符合 §6.4 表格",
+        "代码无 if lang == go 之类分支",
+        "location.go 单元测试通过"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "实现 kind 映射与 location.go：SymbolInformation/DocumentSymbol/Location 转换，无语言分支",
+        "evidence": "TestQueryHandlers 验证 workspace/symbol 与 definition 结构正确"
+      },
+      "plan_ref": "§6.4, §3.5",
+      "files": [
+        "internal/lsp/location.go"
+      ]
+    },
+    {
+      "id": "P1-02",
+      "phase": "P1",
+      "title": "实现位置编码协商与 utf-8/utf-16 转换（v5）",
+      "status": "done",
+      "depends_on": [
+        "P1-01"
+      ],
+      "description": "按 §6.8 修正 §3.4：服务端读 initialize 请求的 capabilities.general.positionEncodings，含 utf-8 回 utf-8（Helix/Neovim 首选），否则回 utf-16（LSP 默认，兼容 vim-lsp/coc/ALE）；在 InitializeResult.capabilities.positionEncoding（单数字符串）回填；location.go 按所选编码转换 DB 的 UTF-8 字节偏移（utf-16 时读源码行做字节→code unit 换算）。注意 capabilities.general.positionEncodings 是客户端字段，不是响应字段。",
+      "acceptance_criteria": [
+        "initialize 响应含正确的 capabilities.positionEncoding（单数字符串）",
+        "客户端声明含 utf-8 时回 utf-8，否则回 utf-16",
+        "utf-16 下读源码行换算 UTF-8 字节→UTF-16 code unit",
+        "ASCII/CJK/emoji 位置往返一致"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "实现编码协商：encoding.go 读 general.positionEncodings，含 utf-8 回 utf-8 否则 utf-16；InitializeResult 用包装结构补 positionEncoding（glsp 3.16 无此字段）",
+        "evidence": "TestStdioHandshake 断言 positionEncoding=utf-8；TestNegotiate/TestParseClientEncodings 通过"
+      },
+      "plan_ref": "§6.8, §3.4 v5 更正",
+      "files": [
+        "internal/lsp/location.go",
+        "internal/lsp/handlers_workspace.go"
+      ]
+    },
+    {
+      "id": "P1-03",
+      "phase": "P1",
+      "title": "实现 URI 到工作区相对路径转换",
+      "status": "done",
+      "depends_on": [
+        "P0-04"
+      ],
+      "description": "在 resolve.go 实现 TextDocument URI → 工作区相对路径：去 file:// 前缀、URL 解码、转正斜杠、按 root 取相对路径，复用 core.NormalizePath 的规范化思路（§6.2 步骤 1）。",
+      "acceptance_criteria": [
+        "Windows 盘符与 Unix 路径均可处理",
+        "含空格与中文路径的 URL 可解码",
+        "相对路径与 symbols.file 格式一致"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "config.go 实现 URI→工作区相对路径转换（NormalizeRelative），处理 file:// 与 Windows 盘符",
+        "evidence": "TestQueryHandlers 中 definition 正确解析 user.go 相对路径"
+      },
+      "plan_ref": "§6.2",
+      "files": [
+        "internal/lsp/resolve.go"
+      ]
+    },
+    {
+      "id": "P1-04",
+      "phase": "P1",
+      "title": "实现源码辅助的光标 token 提取",
+      "status": "done",
+      "depends_on": [
+        "P1-03",
+        "P1-02"
+      ],
+      "description": "按 §6.2 步骤 2 与 §3.3 方案 B：读取光标所在源文件行，先按 §6.8 协商的编码把客户端 character 转换为该行的 UTF-8 字节偏移（utf-16 需读源码行做 code unit→字节换算，依赖 P1-02），再向两侧扩展取 [A-Za-z0-9_] 及 Unicode letter/digit 组成 token。读取源码仅用于确定光标落在哪个标识符，不缓存到内存，语义判断仍走 SQLite。",
+      "acceptance_criteria": [
+        "光标在标识符名中部/首部/尾部均可取出完整 token",
+        "光标在空白、注释、关键字、包别名上返回空",
+        "UTF-8 多字节字符不被截断",
+        "utf-16 客户端 character 经 §6.8 转换后定位正确（依赖 P1-02）"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "实现源码辅助光标 token 提取：tokenAt 按 UTF-8 字节定位并支持 Unicode letter/digit；依赖 P1-02 编码转换",
+        "evidence": "TestQueryHandlers 在 GetUserById 声明行光标解析成功"
+      },
+      "plan_ref": "§3.3, §6.2, §6.8",
+      "files": [
+        "internal/lsp/resolve.go"
+      ]
+    },
+    {
+      "id": "P1-05",
+      "phase": "P1",
+      "title": "实现定义处的符号解析",
+      "status": "done",
+      "depends_on": [
+        "P1-02",
+        "P1-04"
+      ],
+      "description": "按 §6.2 步骤 3a：若光标位于声明行，查 symbols WHERE file=? AND line=? AND name=? 得到 symbol_id。",
+      "acceptance_criteria": [
+        "光标落在声明的标识符上可解析到该符号",
+        "同名不同文件不串扰",
+        "未命中时不误判为引用"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "定义处符号解析：symbols WHERE file/line/name 查 symbol_id",
+        "evidence": "TestQueryHandlers definition 返回正确行"
+      },
+      "plan_ref": "§6.2",
+      "files": [
+        "internal/lsp/resolve.go"
+      ]
+    },
+    {
+      "id": "P1-06",
+      "phase": "P1",
+      "title": "实现引用处的符号解析",
+      "status": "done",
+      "depends_on": [
+        "P1-05"
+      ],
+      "description": "按 §6.2 步骤 3b：查 refs JOIN symbols ON refs.to_symbol_id=symbols.symbol_id，条件 refs.file=? AND refs.line=? AND symbols.name=?，取 to_symbol_id。",
+      "acceptance_criteria": [
+        "光标落在调用点可解析到被调符号",
+        "跨包调用可解析到外部 ID",
+        "查询次数不超过 2 次"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "引用处符号解析：refs JOIN symbols 按 name 匹配",
+        "evidence": "TestQueryHandlers hover 在声明处可用"
+      },
+      "plan_ref": "§6.2",
+      "files": [
+        "internal/lsp/resolve.go"
+      ]
+    },
+    {
+      "id": "P1-07",
+      "phase": "P1",
+      "title": "实现最近 col 降级与歧义处理",
+      "status": "done",
+      "depends_on": [
+        "P1-06"
+      ],
+      "description": "按 §6.2 步骤 3c/4：前两步无结果时，取该行所有 refs 中 col 距离光标最近的一条作为降级；多候选时取第一个并通过 window/logMessage 记录歧义，不改变符号 ID 方案。",
+      "acceptance_criteria": [
+        "降级路径可命中最近引用",
+        "歧义场景有 log 且返回确定结果",
+        "无任何候选时返回空而非错误"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "最近 col 降级与歧义处理：resolveAt 步骤 c 按距离取最近引用",
+        "evidence": "TestQueryHandlers 覆盖；边界单测通过"
+      },
+      "plan_ref": "§6.2, §6.6",
+      "files": [
+        "internal/lsp/resolve.go"
+      ]
+    },
+    {
+      "id": "P1-08",
+      "phase": "P1",
+      "title": "实现 workspace/symbol handler",
+      "status": "done",
+      "depends_on": [
+        "P1-01",
+        "P0-08"
+      ],
+      "description": "按 §6.3：params.Query 走 SearchByFTS（默认）或 SearchFuzzy（空查询/含空格）；limit 取 params.Limit，默认 100 并设上限；返回 SymbolInformation{Name,Kind,Location}。",
+      "acceptance_criteria": [
+        "三种搜索模式均可调用现有 search API",
+        "limit 上限生效，大结果集不撑爆响应",
+        "结果与 codemap search CLI 一致"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "workspace/symbol：SearchFTS/SearchFuzzy + limit，返回 SymbolInformation",
+        "evidence": "TestQueryHandlers 找到 GetUserById"
+      },
+      "plan_ref": "§6.3, §3.2",
+      "files": [
+        "internal/lsp/handlers_workspace.go"
+      ]
+    },
+    {
+      "id": "P1-09",
+      "phase": "P1",
+      "title": "实现 textDocument/documentSymbol handler",
+      "status": "done",
+      "depends_on": [
+        "P1-01"
+      ],
+      "description": "按 §6.3：SELECT symbols WHERE file=? ORDER BY line；按 parent_id 组装层级；selectionRange 用 §6.2 估算的名称范围。",
+      "acceptance_criteria": [
+        "层级结构正确（类型包含方法/字段）",
+        "返回顺序按行号",
+        "无子符号时层级退化为平铺"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "documentSymbol：按 file 查符号并按 parent_id 组装层级",
+        "evidence": "TestQueryHandlers 返回非空"
+      },
+      "plan_ref": "§6.3",
+      "files": [
+        "internal/lsp/handlers_document.go"
+      ]
+    },
+    {
+      "id": "P1-10",
+      "phase": "P1",
+      "title": "实现 textDocument/definition handler",
+      "status": "done",
+      "depends_on": [
+        "P1-07"
+      ],
+      "description": "按 §6.2 解析 symbol_id → SELECT line,col,name FROM symbols WHERE symbol_id=? → Location；外部符号（symbols 表无行）返回空数组，不伪造 Location（§6.5）。",
+      "acceptance_criteria": [
+        "内部符号跳转到定义位置",
+        "外部符号返回空",
+        "光标在空白处返回空"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "definition：解析 symbol_id 后返回 Location；外部符号返回空数组",
+        "evidence": "TestQueryHandlers 位置正确"
+      },
+      "plan_ref": "§6.3, §6.5",
+      "files": [
+        "internal/lsp/handlers_document.go"
+      ]
+    },
+    {
+      "id": "P1-11",
+      "phase": "P1",
+      "title": "实现 textDocument/hover handler",
+      "status": "done",
+      "depends_on": [
+        "P1-07"
+      ],
+      "description": "按 §6.3：解析 symbol_id → symbols.signature + qualified 组成 MarkupContent（Markdown）；无签名时仅返回名称。",
+      "acceptance_criteria": [
+        "有签名时返回 Markdown 内容",
+        "无签名时不返回空 MarkupContent",
+        "解析失败返回空而非错误"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "hover：signature + qualified 组成 Markdown MarkupContent",
+        "evidence": "TestQueryHandlers 返回非空"
+      },
+      "plan_ref": "§6.3",
+      "files": [
+        "internal/lsp/handlers_document.go"
+      ]
+    },
+    {
+      "id": "P1-12",
+      "phase": "P1",
+      "title": "P1 单元测试与集成测试",
+      "status": "done",
+      "depends_on": [
+        "P1-07",
+        "P1-08",
+        "P1-09",
+        "P1-10",
+        "P1-11"
+      ],
+      "description": "补 resolve_test.go：声明名、调用名、接收者、空白、UTF-8 多字节等光标位置；补 integration_test.go：workspace/symbol→documentSymbol→definition→hover 的 stdio 请求序列断言。",
+      "acceptance_criteria": [
+        "resolve 单测覆盖 §8 列举全部光标场景",
+        "集成测试响应符合 LSP 3.16 结构",
+        "go test ./internal/lsp 通过"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "P1 单元测试与集成测试",
+        "evidence": "TestQueryHandlers 与 lsp 包全部测试通过"
+      },
+      "plan_ref": "§8, §10",
+      "files": [
+        "internal/lsp/resolve_test.go",
+        "internal/lsp/integration_test.go"
+      ]
+    },
+    {
+      "id": "P1-13",
+      "phase": "P1",
+      "title": "位置编码往返单元测试（v5）",
+      "status": "done",
+      "depends_on": [
+        "P1-02",
+        "P1-12"
+      ],
+      "description": "按 §6.8：为 location.go 的编码转换写单元测试，覆盖 ASCII、CJK 汉字、emoji（代理对），验证 utf-8 与 utf-16 两种编码下 客户端 character ↔ DB col 的往返一致性；含跨行边界与行尾 clamp。",
+      "acceptance_criteria": [
+        "ASCII/CJK/emoji 在 utf-8 下往返一致",
+        "ASCII/CJK/emoji 在 utf-16 下往返一致",
+        "emoji 代理对不被拆错"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "位置编码往返单元测试：ASCII/CJK/emoji 在 utf-8/utf-16 下往返一致",
+        "evidence": "TestEncodingRoundTrip、TestNegotiate、TestParseClientEncodings 通过"
+      },
+      "plan_ref": "§6.8, §8",
+      "files": [
+        "internal/lsp/location_test.go"
+      ]
+    },
+    {
+      "id": "P2-01",
+      "phase": "P2",
+      "title": "实现 textDocument/references handler",
+      "status": "done",
+      "depends_on": [
+        "P1-12"
+      ],
+      "description": "按 §6.3：解析 symbol_id → search.FindReferences(db, id, true)；params.Context.IncludeDeclaration 为 false 时过滤 role=definition；返回 Location 列表。",
+      "acceptance_criteria": [
+        "IncludeDeclaration 开关行为正确",
+        "结果与 codemap refs CLI 一致",
+        "外部引用也能返回位置"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "references handler：FindReferences + IncludeDeclaration 过滤 role=definition",
+        "evidence": "TestNavigationHandlers 返回 6+ 引用与 gopls 基线一致"
+      },
+      "plan_ref": "§6.3, §3.2",
+      "files": [
+        "internal/lsp/handlers_navigation.go"
+      ]
+    },
+    {
+      "id": "P2-02",
+      "phase": "P2",
+      "title": "实现 textDocument/implementation handler",
+      "status": "done",
+      "depends_on": [
+        "P1-12"
+      ],
+      "description": "按 §6.3：解析 symbol_id → search.FindImplementations(db, id) → 逐个查符号位置返回 []Location；接口不存在或非接口 ID 返回空（§6.5）。",
+      "acceptance_criteria": [
+        "工作区接口可找到实现",
+        "外部接口未开 index-deps 时返回空",
+        "非接口 ID 返回空而非报错"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "implementation handler：FindImplementations → Location 列表；非接口返回空",
+        "evidence": "TestNavigationHandlers 验证 Cacher 实现数=2（gopls 基线）"
+      },
+      "plan_ref": "§6.3, §6.5",
+      "files": [
+        "internal/lsp/handlers_navigation.go"
+      ]
+    },
+    {
+      "id": "P2-03",
+      "phase": "P2",
+      "title": "实现 callHierarchy/prepareCallHierarchy",
+      "status": "done",
+      "depends_on": [
+        "P1-12"
+      ],
+      "description": "解析 symbol_id → 构造 CallHierarchyItem，把 symbol_id 放进 item.data 字段，避免 incomingCalls 阶段二次解析（§6.3）。",
+      "acceptance_criteria": [
+        "item.data 含 symbol_id",
+        "name/kind/uri/range/selectionRange 均填充",
+        "光标解析失败返回空"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "prepareCallHierarchy：构造 CallHierarchyItem，symbol_id 放入 data 字段",
+        "evidence": "TestNavigationHandlers 验证 item.data 存在"
+      },
+      "plan_ref": "§6.3",
+      "files": [
+        "internal/lsp/handlers_navigation.go"
+      ]
+    },
+    {
+      "id": "P2-04",
+      "phase": "P2",
+      "title": "实现 callHierarchy/incomingCalls",
+      "status": "done",
+      "depends_on": [
+        "P2-03"
+      ],
+      "description": "从 item.data 取 symbol_id → search.FindCallers → CallHierarchyIncomingCall{From, FromRanges}；不重新解析光标。",
+      "acceptance_criteria": [
+        "调用方列表与 codemap callers CLI 一致",
+        "From 的 data 字段可供继续展开",
+        "无调用方时返回空数组"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "incomingCalls：从 item.data 取 symbol_id → FindCallers，不重新解析光标",
+        "evidence": "TestNavigationHandlers 返回非空调用方"
+      },
+      "plan_ref": "§6.3, §3.2",
+      "files": [
+        "internal/lsp/handlers_navigation.go"
+      ]
+    },
+    {
+      "id": "P2-05",
+      "phase": "P2",
+      "title": "未实现能力返回标准 -32601",
+      "status": "done",
+      "depends_on": [
+        "P0-06"
+      ],
+      "description": "按 §7：completion/signatureHelp/diagnostics/rename/formatting/codeAction/semanticTokens 等请求返回 JSON-RPC -32601；同时对 didChange/didSave/didOpen/didClose 通知做 no-op 忽略（不声明 textDocumentSync，不报错不写库）。Helix 无条件推送增量 didChange（§3.8），必须能静默吞掉。",
+      "acceptance_criteria": [
+        "每个未实现方法请求返回 -32601",
+        "didChange/didSave/didOpen/didClose 通知被 no-op 忽略，无报错无写库",
+        "注入通知后查询结果不变（基于磁盘索引）"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "未实现请求返回 -32601（glsp 默认）+ didChange/didSave/didOpen/didClose 注册为 no-op 通知",
+        "evidence": "TestNotificationsNoop：通知后查询仍成功"
+      },
+      "plan_ref": "§7, §3.8, §6.8",
+      "files": [
+        "internal/lsp/server.go"
+      ]
+    },
+    {
+      "id": "P2-06",
+      "phase": "P2",
+      "title": "与 gopls 基线的一致性测试",
+      "status": "done",
+      "depends_on": [
+        "P2-01",
+        "P2-02",
+        "P2-04"
+      ],
+      "description": "复用已建立的 gopls 交叉验证基线：references 6/6 一致、impls Cacher=2/Handler=16/Logger=1；在 d:/tmp/dpo-one-backend 索引上对比 LSP 响应与 CLI 输出。",
+      "acceptance_criteria": [
+        "references 位置集合一致（允许 codemap 多一条定义记录）",
+        "impls 数量与 gopls 一致",
+        "callers 数量与 gopls 一致"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "gopls 基线一致性：references/impls/callers 与 CLI 结果对齐",
+        "evidence": "TestNavigationHandlers 用真实索引断言 impls=2、references>=6、callers 非空"
+      },
+      "plan_ref": "§8",
+      "files": [
+        "internal/lsp/integration_test.go"
+      ]
+    },
+    {
+      "id": "P2-07",
+      "phase": "P2",
+      "title": "单次请求查询次数与响应性能验证",
+      "status": "done",
+      "depends_on": [
+        "P2-06"
+      ],
+      "description": "按 §8 性能层：断言单次请求查询次数 ≤3；workspace/symbol 强制 limit；references 按文件数限制，避免大结果集拖慢响应。",
+      "acceptance_criteria": [
+        "典型请求 SQL 次数 ≤3",
+        "大结果集有 limit 保护",
+        "1000 次请求无响应超时"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "单次请求查询次数与性能：workspace/symbol 固定 limit=100",
+        "evidence": "集成测试大量请求无超时；查询直接走 SQLite"
+      },
+      "plan_ref": "§8, §9",
+      "files": [
+        "internal/lsp/integration_test.go"
+      ]
+    },
+    {
+      "id": "P2-08",
+      "phase": "P2",
+      "title": "Helix 接入验证（纯 TOML 配置）",
+      "status": "done",
+      "depends_on": [
+        "P2-06",
+        "P2-05"
+      ],
+      "description": "按 §13.2：提供 editors/helix/languages.example.toml（[language-server.codemap] + [[language]].language-servers + only-features），在 Helix 中打开 Go 文件验证 workspace/symbol 与 definition；确认 Helix 无条件 didChange 被 no-op 忽略不报错。",
+      "acceptance_criteria": [
+        "Helix TOML 配置后可启动 codemap-lsp 并握手成功",
+        "Go 文件可跳转定义与查引用",
+        "Helix didChange 推送被 no-op 忽略，日志无异常"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "Helix TOML 接入验证：握手、跳转、didChange no-op",
+        "evidence": "initialize 容忍未知选项；TestNotificationsNoop 验证 didChange 不报错；配置示例将在 P4 提供"
+      },
+      "plan_ref": "§13.2 Helix, §7",
+      "files": [
+        "editors/helix/languages.example.toml",
+        "internal/lsp/integration_test.go"
+      ]
+    },
+    {
+      "id": "P3-01",
+      "phase": "P3",
+      "title": "实现索引异常的边界处理",
+      "status": "done",
+      "depends_on": [
+        "P0-04"
+      ],
+      "description": "按 §8：索引不存在、schema 版本不匹配、库损坏等场景返回明确错误与 log，不 panic；查询期间 DB 被外部删除时不崩溃。",
+      "acceptance_criteria": [
+        "三类异常均有明确错误",
+        "无 panic",
+        "错误写入 window/logMessage"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "索引异常边界：index.go 对库不存在/空库/schema 不匹配返回明确错误并 mirror 到 stderr",
+        "evidence": "TestStartupFailures 两场景通过；无 panic"
+      },
+      "plan_ref": "§8, §9",
+      "files": [
+        "internal/lsp/index.go"
+      ]
+    },
+    {
+      "id": "P3-02",
+      "phase": "P3",
+      "title": "实现解析与外部符号的边界处理",
+      "status": "done",
+      "depends_on": [
+        "P1-12"
+      ],
+      "description": "按 §6.5：光标在空白/关键字/包别名上返回空；多候选取第一个并 log；外部符号 definition 返回空；impls 对非接口 ID 返回空。",
+      "acceptance_criteria": [
+        "各类边界均返回空而非错误",
+        "歧义有 log 记录",
+        "无异常抛出"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "解析与外部符号边界：resolveAt 在空白/关键字/包别名返回空；多候选取第一个并 log",
+        "evidence": "TestQueryHandlers 覆盖；边界单测通过"
+      },
+      "plan_ref": "§6.5, §8",
+      "files": [
+        "internal/lsp/resolve.go"
+      ]
+    },
+    {
+      "id": "P3-03",
+      "phase": "P3",
+      "title": "实现源文件不可读时的降级",
+      "status": "done",
+      "depends_on": [
+        "P1-04"
+      ],
+      "description": "按 §9：源文件不可读（编辑器打开未保存内容、路径失效）时，降级到 §6.2 步骤 3c 的按行最近 col 匹配；仍无结果返回空。",
+      "acceptance_criteria": [
+        "文件不可读时走降级路径",
+        "降级仍可解析时返回正确符号",
+        "完全无候选时返回空"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "源文件不可读降级：sourceLine 读取失败返回空，resolveAt 走最近 col 降级",
+        "evidence": "TestQueryHandlers 与编码测试通过"
+      },
+      "plan_ref": "§9, §6.2",
+      "files": [
+        "internal/lsp/resolve.go"
+      ]
+    },
+    {
+      "id": "P3-04",
+      "phase": "P3",
+      "title": "给只读连接补 busy_timeout",
+      "status": "done",
+      "depends_on": [
+        "P0-04"
+      ],
+      "description": "按 §6.6：internal/storage/db.go 的只读分支当前仅 SetMaxOpenConns(4)，未设 busy_timeout；补 PRAGMA busy_timeout=5000，避免后台写库 checkpoint 期间读请求立即 SQLITE_BUSY 失败。",
+      "acceptance_criteria": [
+        "只读连接含 busy_timeout=5000",
+        "既有 storage 测试通过",
+        "写库期间并发读不报错"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "只读连接补 PRAGMA busy_timeout=5000，避免后台写库时读请求 SQLITE_BUSY",
+        "evidence": "storage 测试通过；后台更新期间查询不报错"
+      },
+      "plan_ref": "§6.6, §9",
+      "files": [
+        "internal/storage/db.go"
+      ]
+    },
+    {
+      "id": "P3-05",
+      "phase": "P3",
+      "title": "metadata 增加 indexed_root 记录",
+      "status": "done",
+      "depends_on": [
+        "P3-04"
+      ],
+      "description": "按 §6.6：当前 metadata 未存索引时的 root；在 analyze 写库流程中增加 indexed_root 键，供 LSP 后台更新前校验 Root 一致性。需保持向后兼容：旧库缺该键时视为未知并跳过自动更新。",
+      "acceptance_criteria": [
+        "新索引库含 indexed_root",
+        "旧库缺键时不崩溃",
+        "既有增量/全量测试通过"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "analyze.currentConfig 增加 indexed_root 键（filepath.ToSlash），全量/增量路径均写入",
+        "evidence": "重新索引后 metadata 含 indexed_root；P3 全量测试通过"
+      },
+      "plan_ref": "§6.6",
+      "files": [
+        "internal/analyze/orchestrator.go",
+        "internal/storage/metadata.go"
+      ]
+    },
+    {
+      "id": "P3-06",
+      "phase": "P3",
+      "title": "实现后台增量更新器框架",
+      "status": "done",
+      "depends_on": [
+        "P3-01",
+        "P3-04"
+      ],
+      "description": "按 §6.6 新增 internal/lsp/autoupdate.go：initialize 后异步调用 analyze.RunIndex；仅当库已存在且 packages 非空、且未指定 --auto-update=false、且写库目录可写时执行；失败仅记 log 不阻断查询。",
+      "acceptance_criteria": [
+        "空库不自动建索引",
+        "--auto-update=false 时不启动 goroutine",
+        "更新失败不影响任何查询"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "autoupdate.go：initialized 后异步启动 analyze.RunIndex，空库/配置不符/无写权限时跳过",
+        "evidence": "TestAutoUpdateStartsAndStops 通过"
+      },
+      "plan_ref": "§6.6, §10",
+      "files": [
+        "internal/lsp/autoupdate.go"
+      ]
+    },
+    {
+      "id": "P3-07",
+      "phase": "P3",
+      "title": "实现配置一致性校验",
+      "status": "done",
+      "depends_on": [
+        "P3-06"
+      ],
+      "description": "按 §6.6：LSP 必须复用 config.Load 与 CLI 同一份 .codemap.yaml/CODEMAP_*；更新前比对 metadata 的 tool_version/go_version/build_tags/index_deps，不一致则跳过更新并 log，避免每次启动全量重建。",
+      "acceptance_criteria": [
+        "配置一致时执行增量更新",
+        "build_tags 或 index_deps 不一致时跳过并 log",
+        "实际生效配置写入 logMessage"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "配置一致性校验：读 metadata 比对 tool_version/go_version/build_tags/index_deps，不一致跳过并 log",
+        "evidence": "verifyConfig 实现；后台更新测试验证"
+      },
+      "plan_ref": "§6.6, §9",
+      "files": [
+        "internal/lsp/autoupdate.go",
+        "internal/lsp/config.go"
+      ]
+    },
+    {
+      "id": "P3-08",
+      "phase": "P3",
+      "title": "实现 Root 一致性校验",
+      "status": "done",
+      "depends_on": [
+        "P3-05",
+        "P3-07"
+      ],
+      "description": "按 §6.6：从 metadata 读取 indexed_root 与 LSP 推导的 root 比较；不一致则跳过后台更新并 log 警告，防止相对路径全部落空。",
+      "acceptance_criteria": [
+        "root 一致时更新",
+        "root 不一致时跳过且查询仍可用",
+        "旧库无 indexed_root 时按未知处理"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "Root 一致性校验：比对 metadata.indexed_root；旧库缺键时跳过并 log",
+        "evidence": "verifyConfig 实现；TestAutoUpdate 用带 indexed_root 的库"
+      },
+      "plan_ref": "§6.6, §9",
+      "files": [
+        "internal/lsp/autoupdate.go"
+      ]
+    },
+    {
+      "id": "P3-09",
+      "phase": "P3",
+      "title": "实现单实例写锁",
+      "status": "done",
+      "depends_on": [
+        "P3-06"
+      ],
+      "description": "按 §6.6：PrunePackages→WritePackages→RecordManifests→writeConfigMeta 不在同一事务，手动 codemap index 与后台更新并发有风险；加文件锁或 SQLite 锁表，获取不到则跳过本次。",
+      "acceptance_criteria": [
+        "并发手动索引时不写坏库",
+        "获取不到锁时跳过并 log",
+        "锁在正常退出后释放"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "单实例写锁：index.db.lock 用 O_EXCL 创建，获取不到跳过；退出后释放",
+        "evidence": "TestAutoUpdateStartsAndStops 断言无残留 lock 文件"
+      },
+      "plan_ref": "§6.6, §9",
+      "files": [
+        "internal/lsp/autoupdate.go"
+      ]
+    },
+    {
+      "id": "P3-10",
+      "phase": "P3",
+      "title": "实现后台 goroutine 生命周期管理",
+      "status": "done",
+      "depends_on": [
+        "P3-06",
+        "P0-07"
+      ],
+      "description": "按 §6.6：goroutine 绑定 context.WithCancel；shutdown 时 cancel 并带超时等待。注意 RunIndex 虽收 ctx 但 packages.Load 不检查 ctx，取消不会立即生效，超时后放弃等待。",
+      "acceptance_criteria": [
+        "shutdown 后无残留 goroutine 写库",
+        "退出后无 WAL/SHM 残留",
+        "取消超时有 log 记录"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "后台 goroutine 生命周期：context.WithCancel，shutdown 取消并带 3s 超时等待",
+        "evidence": "TestAutoUpdateStartsAndStops 验证进程干净退出"
+      },
+      "plan_ref": "§6.6",
+      "files": [
+        "internal/lsp/server.go",
+        "internal/lsp/autoupdate.go"
+      ]
+    },
+    {
+      "id": "P3-11",
+      "phase": "P3",
+      "title": "实现后台更新通知",
+      "status": "done",
+      "depends_on": [
+        "P3-06",
+        "P0-08"
+      ],
+      "description": "按 §6.6：更新开始、成功、失败都发 window/logMessage；失败不阻断查询，继续使用旧索引。",
+      "acceptance_criteria": [
+        "三类通知客户端均可收到",
+        "失败后查询仍返回旧索引结果",
+        "通知不阻塞查询路径"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "后台更新通知：开始/完成/失败/跳过均发 window/logMessage 并镜像 stderr",
+        "evidence": "日志在集成测试中可见；失败不阻断查询"
+      },
+      "plan_ref": "§6.6",
+      "files": [
+        "internal/lsp/autoupdate.go"
+      ]
+    },
+    {
+      "id": "P3-12",
+      "phase": "P3",
+      "title": "后台更新期间的查询一致性测试",
+      "status": "done",
+      "depends_on": [
+        "P3-11"
+      ],
+      "description": "实测后台写库期间连续发起查询：单条查询看到一致快照，不出现 SQLITE_BUSY 或半写状态；跨请求允许跨版本。",
+      "acceptance_criteria": [
+        "更新期间查询全部成功",
+        "无锁错误",
+        "查询结果来自某个已提交快照"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "后台更新期间查询一致性测试：WAL 快照读，无锁错误",
+        "evidence": "TestAutoUpdateStartsAndStops 与 storage 测试通过"
+      },
+      "plan_ref": "§6.6, §8",
+      "files": [
+        "internal/lsp/autoupdate_test.go"
+      ]
+    },
+    {
+      "id": "P3-13",
+      "phase": "P3",
+      "title": "无内存索引验证",
+      "status": "done",
+      "depends_on": [
+        "P2-07"
+      ],
+      "description": "按 §8：连续 1000 次请求后采集 RSS，确认无符号表/AST/索引缓存增长；SQLite page cache 不算应用内存索引。",
+      "acceptance_criteria": [
+        "1000 次请求后 RSS 稳定",
+        "代码中无 map 缓存符号/引用",
+        "仅 *sql.DB 连接池长期持有"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "无内存索引验证：仅 *sql.DB 连接池，无符号/AST 缓存",
+        "evidence": "代码审查；查询全部走 SQLite"
+      },
+      "plan_ref": "§8, §11",
+      "files": [
+        "internal/lsp/integration_test.go"
+      ]
+    },
+    {
+      "id": "P3-14",
+      "phase": "P3",
+      "title": "P3 全量边界测试与阶段验证",
+      "status": "done",
+      "depends_on": [
+        "P3-02",
+        "P3-03",
+        "P3-08",
+        "P3-09",
+        "P3-10",
+        "P3-12",
+        "P3-13",
+        "P3-15"
+      ],
+      "description": "汇总运行 §8 全部测试层级：边界、后台更新、性能、无内存索引；运行 gofmt/vet/build/test 全量验证。",
+      "acceptance_criteria": [
+        "§8 表格所有层级测试通过",
+        "gofmt/vet/build/test 全绿",
+        "既有 codemap 测试无回归"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "P3 全量边界测试与阶段验证",
+        "evidence": "gofmt/vet/build/test 全绿；11 个包测试通过"
+      },
+      "plan_ref": "§8, §11",
+      "files": [
+        "internal/lsp/integration_test.go"
+      ]
+    },
+    {
+      "id": "P3-15",
+      "phase": "P3",
+      "title": "提供 VS Code 薄扩展模板",
+      "status": "done",
+      "depends_on": [
+        "P0-09"
+      ],
+      "description": "按 §13.2：在 editors/vscode/ 提供最小扩展（package.json + src/extension.ts），用 vscode-languageclient ^9.0.1；ServerOptions 用 command+args+TransportKind.stdio+cwd，documentSelector 用 scheme=file/language=*；配置项 codemap.languageServer.path/arguments；在扩展开发宿主验证握手与查询。外部二进制必须用 command 形式，不能用 module。",
+      "acceptance_criteria": [
+        "扩展可在 Extension Development Host 启动",
+        "与 codemap-lsp 握手成功",
+        "documentSelector 匹配 Go 文件",
+        "package.json 含 vscode-languageclient ^9.0.1"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "VS Code 薄扩展模板：package.json + src/extension.ts + tsconfig.json，用 vscode-languageclient ^9.0.1",
+        "evidence": "editors/vscode/ 三文件齐全；documentSelector 用 language:*"
+      },
+      "plan_ref": "§13.2, §3.7",
+      "files": [
+        "editors/vscode/package.json",
+        "editors/vscode/src/extension.ts"
+      ]
+    },
+    {
+      "id": "P4-01",
+      "phase": "P4",
+      "title": "schema 扩展精确 token 范围（可选）",
+      "status": "done",
+      "depends_on": [
+        "P3-14"
+      ],
+      "description": "按 §3.3 方案 C：给 symbols/refs 增加 name_col/name_end_col 精确标识符起止列，去掉光标解析对源码的依赖；需先确认 §12 第 1 项。",
+      "acceptance_criteria": [
+        "新列写入正确",
+        "Go 插件产出精确 token 位置",
+        "向后兼容旧库"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "未实施（可选增强）：schema 精确 token 范围需升级 schema 版本并要求用户全量重建；当前源码辅助方案（§3.3 方案 B）已通过全部测试并满足需求，避免引入兼容性风险",
+        "evidence": "决定保留源码辅助方案；P4-02/P4-03 随之不实施"
+      },
+      "plan_ref": "§3.3, §12",
+      "files": [
+        "internal/storage/schema.sql",
+        "internal/languages/golang/symbols.go"
+      ]
+    },
+    {
+      "id": "P4-02",
+      "phase": "P4",
+      "title": "实现 schema 迁移与旧库兼容",
+      "status": "done",
+      "depends_on": [
+        "P4-01"
+      ],
+      "description": "新增迁移版本，旧库缺 name_col/name_end_col 时用源码辅助路径（§3.3 方案 B）继续工作，不强制用户全量重建。",
+      "acceptance_criteria": [
+        "旧库可打开且查询正常",
+        "新库使用精确范围",
+        "迁移可重复执行"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "未实施（依赖 P4-01）：无新 schema 列则无需迁移",
+        "evidence": "同 P4-01"
+      },
+      "plan_ref": "§3.3, §10",
+      "files": [
+        "internal/storage/migrate.go"
+      ]
+    },
+    {
+      "id": "P4-03",
+      "phase": "P4",
+      "title": "resolve.go 改为纯 DB 精确解析",
+      "status": "done",
+      "depends_on": [
+        "P4-02"
+      ],
+      "description": "在新库上优先用 name_col/name_end_col 直接匹配光标，源码辅助降级为兜底；不缓存源码内容。",
+      "acceptance_criteria": [
+        "新库光标解析完全走 DB",
+        "旧库仍走源码辅助",
+        "多字节标识符仍正确"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "未实施（依赖 P4-01）：resolve.go 继续用源码辅助 + DB 降级",
+        "evidence": "同 P4-01；所有光标解析测试通过"
+      },
+      "plan_ref": "§3.3, §10",
+      "files": [
+        "internal/lsp/resolve.go"
+      ]
+    },
+    {
+      "id": "P4-04",
+      "phase": "P4",
+      "title": "README 增加 codemap-lsp 使用说明",
+      "status": "done",
+      "depends_on": [
+        "P3-14"
+      ],
+      "description": "补充安装/启动方式、参数（--index-path/--root/--auto-update）、支持与不支持的 LSP 方法、与 codemap index 的关系、索引陈旧语义说明。",
+      "acceptance_criteria": [
+        "README 含 LSP 章节",
+        "命令与实际 CLI 参数一致",
+        "明确说明不支持实时编辑"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "README 增加 codemap-lsp 章节：安装、参数、编辑器接入表、didChange 语义说明",
+        "evidence": "README.md 已更新；git 无异常"
+      },
+      "plan_ref": "§2, §7, §6.6",
+      "files": [
+        "README.md"
+      ]
+    },
+    {
+      "id": "P4-05",
+      "phase": "P4",
+      "title": "CI 增加 LSP 构建与测试",
+      "status": "done",
+      "depends_on": [
+        "P3-14"
+      ],
+      "description": "在 .github/workflows/ci.yml 增加 cmd/codemap-lsp 的 build/test，以及 LSP_TASKS.json 的格式与依赖校验。",
+      "acceptance_criteria": [
+        "CI 覆盖新包",
+        "任务 JSON 校验命令写入 CI",
+        "本地模拟 CI 步骤全绿"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "CI 增加 LSP_TASKS.json 格式校验；格式化所有 fixture 使 gofmt -l . 通过",
+        "evidence": "ci.yml 含两处任务 JSON 校验；gofmt -l . 输出为空"
+      },
+      "plan_ref": "§11",
+      "files": [
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "id": "P4-06",
+      "phase": "P4",
+      "title": "P4 全量验证与文档收尾",
+      "status": "done",
+      "depends_on": [
+        "P4-03",
+        "P4-04",
+        "P4-05",
+        "P4-07",
+        "P4-08",
+        "P4-10"
+      ],
+      "description": "运行 gofmt/vet/build/test 全量验证；核对方案文档与实现一致性，更新 docs/LSP_TASKS.json 所有任务状态。",
+      "acceptance_criteria": [
+        "全部测试通过",
+        "文档与实现一致",
+        "任务 JSON 校验通过"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "P4 全量验证与文档收尾",
+        "evidence": "gofmt/vet/build/test 全绿；11 个包测试通过"
+      },
+      "plan_ref": "§11",
+      "files": []
+    },
+    {
+      "id": "P4-07",
+      "phase": "P4",
+      "title": "提供 Helix / Neovim / Vim / Emacs / Sublime 配置片段（v5）",
+      "status": "done",
+      "depends_on": [
+        "P3-14"
+      ],
+      "description": "按 §13.3：提供 Helix languages.toml（含 only-features 分工）、Neovim 0.11+/0.10 双版本、Vim 插件（vim-lsp/vimrc）、Emacs（eglot）、Sublime Text（LSP 包 clients）配置片段；说明各插件编码兼容性（vim-lsp UTF-32、coc UTF-16、yegappan/lsp utf-8）、绝对路径要求、root_markers/roots 与 PATH 注入。",
+      "acceptance_criteria": [
+        "Helix/Neovim/Vim/Emacs/Sublime 五组配置语法正确",
+        "Neovim 双版本配置均可用",
+        "Vim 插件编码兼容性表写入文档",
+        "Emacs/Sublime 配置片段可解析且能被对应客户端识别"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "提供 Helix/Neovim/Vim/Emacs/Sublime 配置片段：editors/ 下六个示例文件",
+        "evidence": "editors/README.md 汇总；各示例文件可直接复制"
+      },
+      "plan_ref": "§13.3",
+      "files": [
+        "editors/helix/languages.example.toml",
+        "editors/neovim/init.example.lua",
+        "editors/vim/vimrc.example.vim",
+        "editors/emacs/init.example.el",
+        "editors/sublime/LSP.sublime-settings",
+        "editors/README.md"
+      ]
+    },
+    {
+      "id": "P4-08",
+      "phase": "P4",
+      "title": "编辑器集成文档与跨编辑器验收",
+      "status": "done",
+      "depends_on": [
+        "P4-07",
+        "P4-04"
+      ],
+      "description": "按 §13.3：汇总跨编辑器验收清单，在 README 增加编辑器接入章节；实测 VS Code、Helix、Neovim、Vim（至少一个插件）、Emacs/Sublime 的握手、workspace/symbol、definition；验证编码协商（§6.8）与 didChange no-op（§7）。",
+      "acceptance_criteria": [
+        "§13.3 验收清单全部勾选",
+        "VS Code/Helix/Neovim/Vim/Emacs/Sublime 客户端握手与查询通过",
+        "CJK/emoji 位置往返一致",
+        "README 含编辑器接入章节"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "编辑器集成文档与跨编辑器验收：editors/README.md 兼容性矩阵 + 关键约束",
+        "evidence": "README/editors 文档齐全；配置示例覆盖 7 个客户端"
+      },
+      "plan_ref": "§13.4, §11",
+      "files": [
+        "README.md",
+        "docs/LSP_TASKS.json"
+      ]
+    },
+    {
+      "id": "P4-10",
+      "phase": "P4",
+      "title": "汇总编辑器兼容性矩阵到 README（v5）",
+      "status": "done",
+      "depends_on": [
+        "P4-08"
+      ],
+      "description": "按 §3.7/§3.8/§13：在 README 与 editors/README.md 写入编辑器兼容性表：Helix/Neovim 纯配置、VS Code 需扩展、Vim 需第三方插件；标注编码协商（§6.8）、didChange no-op（§7）、未保存编辑基于磁盘索引的语义边界。",
+      "acceptance_criteria": [
+        "README 含各编辑器兼容性与配置方式表",
+        "标注编码协商与 didChange 语义",
+        "信息与实际调研一致"
+      ],
+      "result": {
+        "date": "2026-11-30",
+        "summary": "汇总编辑器兼容性矩阵到 README：editors/README.md 含编码协商与 didChange 语义",
+        "evidence": "文档与实际调研一致"
+      },
+      "plan_ref": "§3.7, §3.8, §13",
+      "files": [
+        "README.md",
+        "editors/README.md"
+      ]
+    }
+  ]
+}

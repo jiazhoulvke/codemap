@@ -1,0 +1,174 @@
+package incremental
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+)
+
+// RecordManifests stores the hashes of go.mod/go.work in metadata so the
+// detector can notice module changes that trigger a full rebuild.
+func RecordManifests(db *sql.DB, root string) error {
+	for _, name := range []string{"go.mod", "go.work"} {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			continue
+		}
+		h := sha256.Sum256(data)
+		value := hex.EncodeToString(h[:])
+		_, err = db.Exec(
+			`INSERT INTO metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+			"manifest_"+name, value,
+		)
+		if err != nil {
+			return err
+		}
+	}
+	// Local replace targets are indexed as dependencies but live outside the
+	// workspace; record their source hash and fingerprint so edits trigger a
+	// full rebuild. The fingerprint lets later scans skip re-reading files.
+	getMeta := func(key string) (string, error) {
+		var v string
+		if err := db.QueryRow(`SELECT value FROM metadata WHERE key=?`, key).Scan(&v); err != nil {
+			if err == sql.ErrNoRows {
+				return "", nil
+			}
+			return "", err
+		}
+		return v, nil
+	}
+	localHash, localFP, err := localReplaceHashCached(root, getMeta)
+	if err != nil {
+		return err
+	}
+	if localHash != "" {
+		for key, value := range map[string]string{
+			"manifest_local_replaces":    localHash,
+			"manifest_local_replaces_fp": localFP,
+		} {
+			if _, err := db.Exec(
+				`INSERT INTO metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+				key, value,
+			); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// inferPackage derives an import path from go.mod and the file's directory.
+// It is used when packages.Load cannot resolve a brand-new file (e.g. when
+// the file does not yet compile).
+func inferPackage(root, rel string) string {
+	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if !strings.HasPrefix(line, "module ") {
+			continue
+		}
+		module := strings.TrimSpace(strings.TrimPrefix(line, "module "))
+		dirPart := filepath.ToSlash(filepath.Dir(rel))
+		if dirPart == "." || dirPart == "/" {
+			return module
+		}
+		return module + "/" + dirPart
+	}
+	return ""
+}
+
+// AffectedPackages maps changed files to the packages that must be reindexed.
+// packages.Load works at package granularity, so a single changed file marks
+// its whole package dirty.
+func AffectedPackages(root string, db *sql.DB, changes []Change) ([]string, error) {
+	set := make(map[string]bool)
+	for _, c := range changes {
+		var pkg string
+		err := db.QueryRow(`SELECT pkg_path FROM files WHERE path=?`, c.Path).Scan(&pkg)
+		if err == nil && pkg != "" {
+			set[pkg] = true
+			continue
+		}
+		if c.Kind == "deleted" {
+			continue
+		}
+		abs := filepath.Join(root, filepath.FromSlash(c.Path))
+		cfg := &packages.Config{Mode: packages.NeedName, Dir: root}
+		pkgs, err := packages.Load(cfg, "file="+abs)
+		if err == nil && len(pkgs) > 0 && pkgs[0].PkgPath != "" {
+			set[pkgs[0].PkgPath] = true
+		} else if inferred := inferPackage(root, c.Path); inferred != "" {
+			set[inferred] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for pkg := range set {
+		out = append(out, pkg)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// FindImporters returns packages that directly import the target package,
+// using the deps JSON stored in the packages table and an in-memory scan.
+func FindImporters(db *sql.DB, target string) ([]string, error) {
+	rows, err := db.Query(`SELECT pkg_path,deps FROM packages`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]string, 0)
+	for rows.Next() {
+		var pkg, raw string
+		if err := rows.Scan(&pkg, &raw); err != nil {
+			return nil, err
+		}
+		var deps []string
+		if err := json.Unmarshal([]byte(raw), &deps); err != nil {
+			continue
+		}
+		for _, dep := range deps {
+			if dep == target {
+				out = append(out, pkg)
+				break
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, rows.Err()
+}
+
+// ConfigChanged compares the current build configuration with the metadata
+// stored at index time. Any mismatch invalidates the whole cache.
+func ConfigChanged(db *sql.DB, current map[string]string) (bool, error) {
+	for key, value := range current {
+		var stored string
+		err := db.QueryRow(`SELECT value FROM metadata WHERE key=?`, key).Scan(&stored)
+		if err == sql.ErrNoRows || stored != value {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+// IsManifestChange reports whether go.mod or go.work changed.
+func IsManifestChange(changes []Change) bool {
+	for _, c := range changes {
+		if c.Path == "go.mod" || c.Path == "go.work" {
+			return true
+		}
+	}
+	return false
+}

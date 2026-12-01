@@ -1,0 +1,18 @@
+# Build artifacts
+/codemap.exe
+/codemap
+/codemap-lsp.exe
+*.test
+*.out
+
+# Generated semantic index (per-project databases)
+/.codemap/
+.codemap/
+
+# Temporary logs
+worktree_index.log
+*.log
+
+# Go workspace
+/go.work
+/go.work.sum
