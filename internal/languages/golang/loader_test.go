@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/jiazhoulvke/codemap/internal/config"
 	"github.com/jiazhoulvke/codemap/internal/core"
 )
 
@@ -83,6 +84,24 @@ func TestLoadPackagesWithJobs(t *testing.T) {
 		want := append([]string(nil), ids...)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("jobs=%d: package order changed: got %v want %v", jobs, got, want)
+		}
+	}
+}
+
+func TestDepDepthLimitFallback(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int
+	}{
+		{"", config.DefaultDepDepth},
+		{"abc", config.DefaultDepDepth},
+		{"-1", config.DefaultDepDepth},
+		{"0", 0},
+		{"7", 7},
+	} {
+		req := core.IndexRequest{Config: map[string]string{"dep_depth": tc.raw}}
+		if got := depDepthLimit(req); got != tc.want {
+			t.Errorf("raw=%q got %d, want %d", tc.raw, got, tc.want)
 		}
 	}
 }

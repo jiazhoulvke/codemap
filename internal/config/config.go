@@ -10,8 +10,9 @@ import (
 )
 
 // DefaultDepDepth is the default maximum import-graph distance indexed for
-// dependencies. A zero value in a directly-constructed Config is treated as
-// unset and normalized to this default.
+// dependencies. A negative value in a directly-constructed Config is treated
+// as unset and normalized to this default; zero means "workspace only"
+// (no dependency layers), equivalent to --no-index-deps for depth purposes.
 const DefaultDepDepth = 10
 
 // Config holds all runtime settings used by the CLI commands.
@@ -47,11 +48,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("dep_depth", DefaultDepDepth)
 }
 
-// DepDepthOf returns the effective depth limit, normalizing the zero value of
-// directly-constructed Config structs to the CLI default. Use --no-index-deps
-// to disable dependency indexing entirely.
+// DepDepthOf returns the effective depth limit. Negative values (the zero
+// value of directly-constructed Config) mean "unset" and normalize to the
+// CLI default; zero intentionally means "workspace only".
 func DepDepthOf(cfg *Config) int {
-	if cfg.DepDepth <= 0 {
+	if cfg.DepDepth < 0 {
 		return DefaultDepDepth
 	}
 	return cfg.DepDepth

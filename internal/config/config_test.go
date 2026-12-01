@@ -132,3 +132,60 @@ func TestLoadDepDepth(t *testing.T) {
 		t.Fatalf("--dep-depth=3 gave %d", cfg.DepDepth)
 	}
 }
+
+func TestLoadDepDepthBoundaries(t *testing.T) {
+	dir := t.TempDir()
+	old, _ := os.Getwd()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(old)
+	t.Setenv("CODEMAP_DEP_DEPTH", "")
+
+	for _, tc := range []struct {
+		args string
+		want int
+	}{
+		{"--dep-depth=0", 0},   // workspace only
+		{"--dep-depth=-1", -1}, // unset at parse time; DepDepthOf normalizes to default
+		{"--dep-depth=abc", 0}, // pflag parse error keeps flag default 10? handled below
+	} {
+		flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
+		flags.Int("dep-depth", 10, "")
+		if err := flags.Parse([]string{tc.args}); err != nil {
+			if tc.args == "--dep-depth=abc" {
+				continue // pflag rejects non-integer, expected
+			}
+			t.Fatal(err)
+		}
+		cfg, err := Load(flags)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.DepDepth != tc.want {
+			t.Errorf("%s gave %d, want %d", tc.args, cfg.DepDepth, tc.want)
+		}
+	}
+
+	// Environment override.
+	t.Setenv("CODEMAP_DEP_DEPTH", "7")
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DepDepth != 7 {
+		t.Fatalf("env CODEMAP_DEP_DEPTH=7 gave %d", cfg.DepDepth)
+	}
+}
+
+func TestDepDepthOf(t *testing.T) {
+	if got := DepDepthOf(&Config{}); got != 0 {
+		t.Fatalf("zero Config gave %d, want 0 (workspace only)", got)
+	}
+	if got := DepDepthOf(&Config{DepDepth: -1}); got != DefaultDepDepth {
+		t.Fatalf("negative gave %d, want %d", got, DefaultDepDepth)
+	}
+	if got := DepDepthOf(&Config{DepDepth: 5}); got != 5 {
+		t.Fatalf("explicit 5 gave %d", got)
+	}
+}
