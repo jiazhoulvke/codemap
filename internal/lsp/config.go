@@ -39,6 +39,7 @@ func RegisterFlags(fs *pflag.FlagSet) {
 	fs.Bool("auto-update", true, "run one background incremental index update at startup")
 	fs.Bool("monitor", true, "watch the workspace and update the index automatically after code changes")
 	fs.Duration("debounce", monitor.DefaultDebounce, "quiet period before reindexing after the last file change")
+	fs.String("language", "go", "language to index when auto-update/monitor writes the index (go, typescript)")
 }
 
 // LoadConfig resolves flags, environment and .codemap.yaml using the same
@@ -54,6 +55,7 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 	autoUpdate := true
 	watch := true
 	debounce := monitor.DefaultDebounce
+	language := base.Language
 	if fs != nil {
 		if f := fs.Lookup("index-path"); f != nil && f.Changed {
 			indexPath = f.Value.String()
@@ -75,6 +77,12 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 		}
 		if f := fs.Lookup("debounce"); f != nil && f.Changed {
 			debounce, err = fs.GetDuration("debounce")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if f := fs.Lookup("language"); f != nil && f.Changed {
+			language, err = fs.GetString("language")
 			if err != nil {
 				return nil, err
 			}
@@ -120,7 +128,7 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 		Jobs:       base.Jobs,
 		IndexDeps:  base.IndexDeps,
 		DepDepth:   base.DepDepth,
-		Language:   base.Language,
+		Language:   language,
 	}, nil
 }
 
