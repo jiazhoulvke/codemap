@@ -21,7 +21,7 @@ import (
 // configKeys are the metadata keys that must match before an automatic
 // update is allowed. A mismatch could trigger a full rebuild and overwrite
 // the user's index configuration (§6.6).
-var configKeys = []string{"tool_version", "go_version", "build_tags", "index_deps", "plugin", "indexed_root"}
+var configKeys = []string{"tool_version", "go_version", "build_tags", "index_deps", "dep_depth", "plugin", "indexed_root"}
 
 // startAutoUpdate launches one background incremental index refresh. All
 // decisions are logged; failures never affect query handling.
@@ -59,6 +59,7 @@ func (s *Server) runAutoUpdate(ctx context.Context) {
 		BuildTags: base.BuildTags,
 		Jobs:      base.Jobs,
 		IndexDeps: base.IndexDeps,
+		DepDepth:  base.DepDepth,
 	}
 	s.logger.Info("auto-update starting: root=%s index=%s build_tags=%q index_deps=%t",
 		cfg.Root, cfg.IndexPath, cfg.BuildTags, cfg.IndexDeps)
@@ -100,6 +101,7 @@ func (s *Server) verifyConfig(cfg *baseconfig.Config) error {
 		"go_version":   runtime.Version(),
 		"build_tags":   cfg.BuildTags,
 		"index_deps":   strconv.FormatBool(cfg.IndexDeps),
+		"dep_depth":    strconv.Itoa(cfg.DepDepth),
 		"plugin":       "go",
 		"indexed_root": filepath.ToSlash(cfg.Root),
 	}

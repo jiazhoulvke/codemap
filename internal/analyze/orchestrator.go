@@ -26,6 +26,7 @@ func currentConfig(cfg *config.Config) map[string]string {
 		"build_tags":   cfg.BuildTags,
 		"plugin":       "go",
 		"index_deps":   strconv.FormatBool(cfg.IndexDeps),
+		"dep_depth":    strconv.Itoa(config.DepDepthOf(cfg)),
 		// indexed_root lets consumers (e.g. codemap-lsp) verify that their
 		// workspace root matches the one used at index time (§6.6).
 		"indexed_root": filepath.ToSlash(cfg.Root),
@@ -88,6 +89,7 @@ func fullIndex(ctx context.Context, cfg *config.Config, db *sql.DB) error {
 		Config: map[string]string{
 			"build_tags": cfg.BuildTags,
 			"index_deps": strconv.FormatBool(cfg.IndexDeps),
+			"dep_depth":  strconv.Itoa(config.DepDepthOf(cfg)),
 			"jobs":       strconv.Itoa(cfg.Jobs),
 		},
 	}
@@ -164,6 +166,7 @@ func incrementalIndex(ctx context.Context, cfg *config.Config, db *sql.DB, chang
 			Config: map[string]string{
 				"build_tags": cfg.BuildTags,
 				"index_deps": strconv.FormatBool(cfg.IndexDeps),
+				"dep_depth":  strconv.Itoa(config.DepDepthOf(cfg)),
 				"skip_deps":  "true", // dependency data is already in the DB
 				"jobs":       strconv.Itoa(cfg.Jobs),
 			},

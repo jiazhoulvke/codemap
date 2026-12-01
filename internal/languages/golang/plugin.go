@@ -71,23 +71,33 @@ func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexRe
 		// so their transitive dependencies are not silently dropped. A single
 		// `seen` map keyed by PkgPath guards both operations.
 		seen := make(map[string]bool, len(pkgs))
-		queue := make([]*packages.Package, 0, len(pkgs))
-		enqueue := func(q *packages.Package) {
+		type item struct {
+			pkg   *packages.Package
+			depth int
+		}
+		queue := make([]item, 0, len(pkgs))
+		limit := depDepthLimit(req)
+		enqueue := func(q *packages.Package, d int) {
 			if q == nil || seen[q.PkgPath] {
 				return
 			}
 			seen[q.PkgPath] = true
-			queue = append(queue, q)
+			queue = append(queue, item{pkg: q, depth: d})
 		}
 		for _, pkg := range pkgs {
-			enqueue(pkg)
+			enqueue(pkg, 0) // workspace packages are depth 0
 		}
 		for len(queue) > 0 {
-			q := queue[0]
+			it := queue[0]
 			queue = queue[1:]
+			q := it.pkg
 			// Imports are enqueued even when q itself cannot be extracted.
-			for _, imp := range q.Imports {
-				enqueue(imp)
+			// Packages deeper than the configured limit are not indexed and
+			// their imports are not traversed.
+			if it.depth < limit {
+				for _, imp := range q.Imports {
+					enqueue(imp, it.depth+1)
+				}
 			}
 			if q.Types == nil {
 				continue

@@ -99,6 +99,11 @@
       "id": "PERF2",
       "title": "修复增量误判测试/build-tag文件",
       "exit_criteria": "无变更增量从 38s 降到亚秒级"
+    },
+    {
+      "id": "DEPTH",
+      "title": "依赖索引深度上限",
+      "exit_criteria": "默认 10 层，超过不索引；元数据参与配置一致性校验"
     }
   ],
   "tasks": [
@@ -2345,6 +2350,27 @@
       },
       "plan_ref": "—",
       "files": "internal/incremental/detector.go,docs/PERF.md"
+    },
+    {
+      "id": "DEPTH-01",
+      "phase": "DEPTH",
+      "title": "依赖索引默认限制 10 层",
+      "status": "done",
+      "depends_on": [],
+      "description": "Config.DepDepth 默认 10，CLI --dep-depth=N；Go 插件 BFS 携带深度，超过上限的依赖包不索引且不遍历其 imports；dep_depth 写入 metadata 与 LSP 配置校验。",
+      "acceptance_criteria": [
+        "默认 10",
+        "--dep-depth 生效",
+        "超深度包不入库",
+        "改变深度触发全量重建"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成；fixture 实测 depth1=32包 / depth2=43包 / depth10=95包",
+        "evidence": "TestIndexDepsDepthLimit / TestLoadDepDepth 通过；CI 全绿"
+      },
+      "plan_ref": "—",
+      "files": "config.go/root.go/orchestrator.go/loader.go/plugin.go/lsp config"
     }
   ]
 }

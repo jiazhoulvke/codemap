@@ -28,6 +28,7 @@ type Config struct {
 	BuildTags  string
 	Jobs       int
 	IndexDeps  bool
+	DepDepth   int
 }
 
 // RegisterFlags registers the codemap-lsp command line flags.
@@ -117,6 +118,7 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 		BuildTags:  base.BuildTags,
 		Jobs:       base.Jobs,
 		IndexDeps:  base.IndexDeps,
+		DepDepth:   base.DepDepth,
 	}, nil
 }
 

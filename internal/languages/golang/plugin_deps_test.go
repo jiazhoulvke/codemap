@@ -3,6 +3,7 @@ package golang
 import (
 	"context"
 	"go/types"
+	"strconv"
 	"testing"
 
 	"github.com/jiazhoulvke/codemap/internal/core"
@@ -113,5 +114,54 @@ func TestIndexDepsMarksExternalFlags(t *testing.T) {
 	}
 	if !got["example.com/dep"] {
 		t.Error("dependency package must be External")
+	}
+}
+
+// TestIndexDepsDepthLimit proves packages beyond dep_depth are not indexed,
+// and that a package at the exact limit is still included.
+func TestIndexDepsDepthLimit(t *testing.T) {
+	origLoad, origExtract := loadPackagesForIndex, extractPackage
+	defer func() { loadPackagesForIndex, extractPackage = origLoad, origExtract }()
+
+	// workspace -> a(depth1) -> b(depth2) -> c(depth3)
+	c := &packages.Package{PkgPath: "example.com/c", Types: types.NewPackage("example.com/c", "c")}
+	b := &packages.Package{PkgPath: "example.com/b", Types: types.NewPackage("example.com/b", "b"), Imports: map[string]*packages.Package{"example.com/c": c}}
+	a := &packages.Package{PkgPath: "example.com/a", Types: types.NewPackage("example.com/a", "a"), Imports: map[string]*packages.Package{"example.com/b": b}}
+	ws := &packages.Package{PkgPath: "example.com/ws", Types: types.NewPackage("example.com/ws", "ws"), Imports: map[string]*packages.Package{"example.com/a": a}}
+
+	loadPackagesForIndex = func(context.Context, core.IndexRequest) ([]*packages.Package, error) {
+		return []*packages.Package{ws}, nil
+	}
+	extractPackage = func(pkg *packages.Package, root string) core.PackageIndex {
+		return core.PackageIndex{PkgPath: pkg.PkgPath}
+	}
+
+	for _, tc := range []struct {
+		limit int
+		want  map[string]bool
+	}{
+		{2, map[string]bool{"example.com/ws": true, "example.com/a": true, "example.com/b": true}},
+		{1, map[string]bool{"example.com/ws": true, "example.com/a": true}},
+		{0, map[string]bool{"example.com/ws": true}},
+	} {
+		req := core.IndexRequest{Root: ".", Config: map[string]string{
+			"index_deps": "true", "dep_depth": strconv.Itoa(tc.limit), "jobs": "1",
+		}}
+		result, err := (&Plugin{}).Index(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, p := range result.Packages {
+			got[p.PkgPath] = true
+		}
+		if len(got) != len(tc.want) {
+			t.Fatalf("limit=%d got %v, want %v", tc.limit, got, tc.want)
+		}
+		for k := range tc.want {
+			if !got[k] {
+				t.Errorf("limit=%d missing %q", tc.limit, k)
+			}
+		}
 	}
 }
