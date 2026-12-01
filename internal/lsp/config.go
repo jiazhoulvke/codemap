@@ -8,10 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jiazhoulvke/codemap/internal/config"
 	"github.com/jiazhoulvke/codemap/internal/core"
+	"github.com/jiazhoulvke/codemap/internal/monitor"
 	"github.com/spf13/pflag"
 )
 
@@ -20,6 +23,8 @@ type Config struct {
 	IndexPath  string
 	Root       string
 	AutoUpdate bool
+	Monitor    bool
+	Debounce   time.Duration
 	BuildTags  string
 	Jobs       int
 	IndexDeps  bool
@@ -30,6 +35,8 @@ func RegisterFlags(fs *pflag.FlagSet) {
 	fs.String("index-path", "", "path to the codemap SQLite index (default <root>/.codemap/index.db)")
 	fs.String("root", "", "workspace root (default: current directory)")
 	fs.Bool("auto-update", true, "run one background incremental index update at startup")
+	fs.Bool("monitor", true, "watch the workspace and update the index automatically after code changes")
+	fs.Duration("debounce", monitor.DefaultDebounce, "quiet period before reindexing after the last file change")
 }
 
 // LoadConfig resolves flags, environment and .codemap.yaml using the same
@@ -43,6 +50,8 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 	indexPath := ""
 	root := base.Root
 	autoUpdate := true
+	watch := true
+	debounce := monitor.DefaultDebounce
 	if fs != nil {
 		if f := fs.Lookup("index-path"); f != nil && f.Changed {
 			indexPath = f.Value.String()
@@ -56,9 +65,32 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 				return nil, err
 			}
 		}
+		if f := fs.Lookup("monitor"); f != nil && f.Changed {
+			watch, err = fs.GetBool("monitor")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if f := fs.Lookup("debounce"); f != nil && f.Changed {
+			debounce, err = fs.GetDuration("debounce")
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	if os.Getenv("CODEMAP_AUTO_UPDATE") == "false" {
 		autoUpdate = false
+	}
+	if os.Getenv("CODEMAP_MONITOR") == "false" {
+		watch = false
+	}
+	if raw := os.Getenv("CODEMAP_DEBOUNCE"); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+			debounce = d
+		}
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			debounce = time.Duration(n) * time.Second
+		}
 	}
 
 	if root == "" {
@@ -80,6 +112,8 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 		IndexPath:  filepath.ToSlash(absIndex),
 		Root:       filepath.ToSlash(absRoot),
 		AutoUpdate: autoUpdate,
+		Monitor:    watch,
+		Debounce:   debounce,
 		BuildTags:  base.BuildTags,
 		Jobs:       base.Jobs,
 		IndexDeps:  base.IndexDeps,

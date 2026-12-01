@@ -33,12 +33,15 @@ func (s *Server) startAutoUpdate() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.mu.Lock()
 	s.cancel = cancel
+	s.autoDone = make(chan struct{})
+	done := s.autoDone
 	s.mu.Unlock()
 
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
+		defer close(done)
 		s.runAutoUpdate(ctx)
 	}()
 }

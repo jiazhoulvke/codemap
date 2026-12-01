@@ -72,7 +72,7 @@ func startServer(t *testing.T, dbPath, root string) *rpcConn {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build lsp: %v\n%s", err, out)
 	}
-	cmd := exec.Command(bin, "--index-path", dbPath, "--root", root, "--auto-update=false")
+	cmd := exec.Command(bin, "--index-path", dbPath, "--root", root, "--auto-update=false", "--monitor=false")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -449,7 +449,7 @@ func TestAutoUpdateStartsAndStops(t *testing.T) {
 	if out, err := bb.CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	cmd := exec.Command(bin, "--index-path", dbPath, "--root", root, "--auto-update=true")
+	cmd := exec.Command(bin, "--index-path", dbPath, "--root", root, "--auto-update=true", "--monitor=false")
 	stdin, _ := cmd.StdinPipe()
 	stdout, _ := cmd.StdoutPipe()
 	stderr, _ := cmd.StderrPipe()

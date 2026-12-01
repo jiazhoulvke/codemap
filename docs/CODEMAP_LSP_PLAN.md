@@ -264,6 +264,16 @@ editors/
 
 **通知**：更新开始、成功、失败都发 `window/logMessage`；**失败不阻断查询**，继续使用旧索引。
 
+### 6.6.1 工作区持续监听（v8 新增，默认开启）
+
+在 §6.6 的一次性 auto-update **完成之后**，LSP 默认启动常驻文件监听（`internal/monitor`，Windows 走 `ReadDirectoryChangesW`，见 `docs/MONITOR.md`）：
+
+- **默认开启**，`--monitor=false` 或 `CODEMAP_MONITOR=false` 关闭；`--debounce`/`CODEMAP_DEBOUNCE` 配置静默期（默认 3 秒）。
+- `--root`/`--index-path` 由 `initialize` 的 `rootUri` 推导后传入 monitor，与查询使用同一份索引。
+- **并发安全**：monitor 等待 auto-update 完成后才启动；每次更新复用 §6.6 的 `verifyConfig` 配置校验与 `acquireWriteLock` 文件锁，因此不会与启动更新或用户手动 `codemap index` 并发写库；校验失败只记 log 并跳过。
+- **生命周期**：独立 `context.WithCancel()`；`shutdown` 时先 cancel monitor 并等待最多 3 秒，再 cancel auto-update。
+- 文件事件过滤、防抖合并、溢出回退全量等语义与 CLI `codemap monitor` 完全一致（复用同一 `monitor.Run`）。
+
 ### 6.7 stdio 通道与启动约束（v3 新增）
 
 为兼容所有 LSP 客户端，必须满足：
