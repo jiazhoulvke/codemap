@@ -66,7 +66,7 @@ func (s *Server) startMonitor() {
 			Jobs:      s.cfg.Jobs,
 			IndexDeps: s.cfg.IndexDeps,
 			DepDepth:  s.cfg.DepDepth,
-			Plugin:    s.cfg.Plugin,
+			Language:  s.cfg.Language,
 		}
 		if err := monitor.Run(ctx, cfg, opts); err != nil {
 			s.logger.Warn("monitor stopped with error: %v", err)

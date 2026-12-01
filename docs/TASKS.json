@@ -2383,7 +2383,7 @@
       "title": "JS/TS 语法层插件",
       "status": "done",
       "depends_on": [],
-      "description": "gotreesitter 纯 Go 解析 TS/TSX/JS，抽符号/候选引用/方法集/摘要；tsconfig 项目发现；插件选择 --plugin。",
+      "description": "gotreesitter 纯 Go 解析 TS/TSX/JS，抽符号/候选引用/方法集/摘要；tsconfig 项目发现；语言选择 --language。",
       "acceptance_criteria": "真实项目 1285 符号/4743 引用",
       "result": {
         "date": "2026-12-01",
@@ -2399,7 +2399,7 @@
       "title": "多插件调度与增量适配",
       "status": "done",
       "depends_on": [],
-      "description": "analyze.selectPlugin 按 --plugin 选择；Detector 支持所有插件扩展名；AffectedPackages 按 tsconfig 映射。",
+      "description": "analyze.selectPlugin 按 --language 选择；Detector 支持所有插件扩展名；AffectedPackages 按 tsconfig 映射。",
       "acceptance_criteria": "默认 Go 不变；TS 增量 512ms",
       "result": {
         "date": "2026-12-01",

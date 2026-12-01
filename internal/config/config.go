@@ -30,7 +30,7 @@ type Config struct {
 	Full          bool
 	IndexDeps     bool
 	DepDepth      int
-	Plugin        string
+	Language      string
 	Precise       bool
 }
 
@@ -48,7 +48,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("full", false)
 	v.SetDefault("index_deps", true)
 	v.SetDefault("dep_depth", DefaultDepDepth)
-	v.SetDefault("plugin", "go")
+	v.SetDefault("language", "go")
 	v.SetDefault("precise", false)
 }
 
@@ -102,7 +102,7 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 		Full:          v.GetBool("full"),
 		IndexDeps:     v.GetBool("index_deps"),
 		DepDepth:      v.GetInt("dep_depth"),
-		Plugin:        v.GetString("plugin"),
+		Language:      v.GetString("language"),
 		Precise:       v.GetBool("precise"),
 	}
 	// --no-index-deps is the explicit inverse of --index-deps. When supplied
