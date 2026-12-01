@@ -296,11 +296,12 @@ codemap search SomeName --index-path /path/to/frontend/.codemap/index.db
 go build -o codemap-lsp ./cmd/codemap-lsp
 
 codemap-lsp --index-path /abs/path/to/index.db --root /abs/path/to/repo \
-  [--auto-update=false] [--monitor=false] [--debounce=3s]
+  [--language=go|typescript] [--auto-update=false] [--monitor=false] [--debounce=3s]
 ```
 
 - `--index-path`：索引库路径（默认 `<root>/.codemap/index.db`）。
 - `--root`：工作区根目录。
+- `--language`：auto-update/monitor 写库时使用的语言（go/TypeScript，默认 go）；前端项目需显式传 `typescript`，否则 LSP 后台更新会用错插件。
 - `--auto-update`：启动时后台执行一次增量索引更新（默认开启；`false` 时只执行一次启动更新之外的动作）。
 - `--monitor`：**默认开启**，LSP 启动后会常驻监听工作区，代码变更时自动增量更新索引（规则同 `codemap monitor`，见 `docs/MONITOR.md`）；`--monitor=false` 或 `CODEMAP_MONITOR=false` 可关闭。
 - `--debounce`：monitor 防抖时间，默认 3 秒；也可用 `CODEMAP_DEBOUNCE` 设置。

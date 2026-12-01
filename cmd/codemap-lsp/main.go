@@ -11,6 +11,7 @@ import (
 
 	// Register language plugins so the index schema is understood.
 	_ "github.com/jiazhoulvke/codemap/internal/languages/golang"
+	_ "github.com/jiazhoulvke/codemap/internal/languages/typescript"
 )
 
 func main() {

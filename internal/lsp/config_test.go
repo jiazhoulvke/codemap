@@ -61,3 +61,15 @@ func TestLoadConfigMonitorEnv(t *testing.T) {
 		t.Fatalf("debounce = %s, want 1.5s", cfg.Debounce)
 	}
 }
+
+func TestLoadConfigLanguageFlag(t *testing.T) {
+	t.Setenv("CODEMAP_MONITOR", "")
+	t.Setenv("CODEMAP_LANGUAGE", "")
+	cfg, err := LoadConfig(newFlagSet(t, "--language=typescript"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Language != "typescript" {
+		t.Fatalf("language = %q, want typescript", cfg.Language)
+	}
+}
