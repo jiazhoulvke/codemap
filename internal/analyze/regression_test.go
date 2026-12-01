@@ -48,7 +48,7 @@ func TestIndexDepsDoesNotClobberWorkspaceSymbols(t *testing.T) {
 	root := t.TempDir()
 	copyTree(t, fixtureRoot(t), root)
 	dbPath := filepath.Join(t.TempDir(), "index.db")
-	cfg := &config.Config{Root: root, IndexPath: dbPath, IndexDeps: true}
+	cfg := &config.Config{Root: root, IndexPath: dbPath, IndexDeps: true, DepDepth: config.DefaultDepDepth}
 	ctx := context.Background()
 
 	// Baseline without --index-deps.
@@ -365,7 +365,7 @@ func TestIndexDepsIndexesDependenciesFully(t *testing.T) {
 	root := t.TempDir()
 	copyTree(t, fixtureRoot(t), root)
 	dbPath := filepath.Join(t.TempDir(), "index.db")
-	cfg := &config.Config{Root: root, IndexPath: dbPath, IndexDeps: true}
+	cfg := &config.Config{Root: root, IndexPath: dbPath, IndexDeps: true, DepDepth: config.DefaultDepDepth}
 	if err := analyze.RunIndex(context.Background(), cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +422,7 @@ func TestFullRebuildPrunesStaleExternalMethodSets(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "index.db")
 	ctx := context.Background()
 
-	if err := analyze.RunIndex(ctx, &config.Config{Root: root, IndexPath: dbPath, IndexDeps: true}); err != nil {
+	if err := analyze.RunIndex(ctx, &config.Config{Root: root, IndexPath: dbPath, IndexDeps: true, DepDepth: config.DefaultDepDepth}); err != nil {
 		t.Fatal(err)
 	}
 	db, err := storage.Open(dbPath, true)

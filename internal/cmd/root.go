@@ -30,7 +30,7 @@ func NewRootCmd() *cobra.Command {
 	f.Bool("full", false, "force full reindex")
 	f.Bool("index-deps", true, "index dependencies (standard library and third-party modules)")
 	f.Bool("no-index-deps", false, "skip dependency indexing; index only the workspace packages")
-	f.Int("dep-depth", 10, "maximum import-graph depth for dependency indexing (workspace packages are depth 0)")
+	f.Int("dep-depth", 10, "maximum import-graph depth for dependency indexing (0 = workspace only, 10 = default)")
 
 	root.AddCommand(
 		newStatusCmd(),

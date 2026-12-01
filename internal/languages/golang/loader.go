@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/jiazhoulvke/codemap/internal/config"
 	"github.com/jiazhoulvke/codemap/internal/core"
 	"golang.org/x/tools/go/packages"
 )
@@ -54,11 +55,11 @@ func wantsIndexDeps(req core.IndexRequest) bool {
 func depDepthLimit(req core.IndexRequest) int {
 	raw, ok := req.Config["dep_depth"]
 	if !ok || raw == "" {
-		return 10
+		return config.DefaultDepDepth
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 {
-		return 10
+		return config.DefaultDepDepth
 	}
 	return n
 }

@@ -101,7 +101,7 @@ func (s *Server) verifyConfig(cfg *baseconfig.Config) error {
 		"go_version":   runtime.Version(),
 		"build_tags":   cfg.BuildTags,
 		"index_deps":   strconv.FormatBool(cfg.IndexDeps),
-		"dep_depth":    strconv.Itoa(cfg.DepDepth),
+		"dep_depth":    strconv.Itoa(baseconfig.DepDepthOf(cfg)),
 		"plugin":       "go",
 		"indexed_root": filepath.ToSlash(cfg.Root),
 	}

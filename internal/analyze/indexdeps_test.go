@@ -15,7 +15,7 @@ func TestIndexDepsMakesExternalInterfaceQueryable(t *testing.T) {
 	cfg := &config.Config{
 		Root:      fixtureRoot(t),
 		IndexPath: dbPath,
-		IndexDeps: true,
+		IndexDeps: true, DepDepth: config.DefaultDepDepth,
 	}
 	if err := analyze.RunIndex(context.Background(), cfg); err != nil {
 		t.Fatal(err)
