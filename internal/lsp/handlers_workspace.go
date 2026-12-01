@@ -84,10 +84,12 @@ func (s *Server) initialize(ctx *glsp.Context, params *protocol.InitializeParams
 func (s *Server) initialized(ctx *glsp.Context, params *protocol.InitializedParams) error {
 	s.logger = NewLogger(ctx)
 	s.startAutoUpdate()
+	s.startMonitor()
 	return nil
 }
 
 func (s *Server) shutdown(ctx *glsp.Context) error {
+	s.cancelMonitor()
 	s.cancelAutoUpdate()
 	return nil
 }

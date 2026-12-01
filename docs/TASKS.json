@@ -89,6 +89,11 @@
       "id": "MON",
       "title": "codemap-monitor 自动增量更新",
       "exit_criteria": "监听代码变更并自动增量更新索引；端到端验证通过；CI 全绿"
+    },
+    {
+      "id": "LSPMON",
+      "title": "codemap-lsp 默认开启工作区 monitor",
+      "exit_criteria": "LSP 启动后自动监听并增量更新索引；并发安全；端到端验证通过"
     }
   ],
   "tasks": [
@@ -2240,6 +2245,81 @@
       },
       "plan_ref": "—",
       "files": "README.md/integration_test.go"
+    },
+    {
+      "id": "LSPMON-01",
+      "phase": "LSPMON",
+      "title": "monitor.Options 支持注入 RunIndex",
+      "status": "done",
+      "depends_on": [],
+      "description": "Options 增加 RunIndex 回调，LSP 注入带 verifyConfig + acquireWriteLock 的守卫版本，避免与 auto-update 并发写库。",
+      "acceptance_criteria": [
+        "可注入守卫更新"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "monitor 全部单测通过"
+      },
+      "plan_ref": "docs/CODEMAP_LSP_PLAN.md §6.6.1",
+      "files": "internal/monitor/monitor.go"
+    },
+    {
+      "id": "LSPMON-02",
+      "phase": "LSPMON",
+      "title": "LSP 配置增加 monitor 与 debounce",
+      "status": "done",
+      "depends_on": [],
+      "description": "--monitor 默认 true、--debounce 默认 3s；CODEMAP_MONITOR / CODEMAP_DEBOUNCE 环境变量。",
+      "acceptance_criteria": [
+        "默认开启",
+        "环境变量生效"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "TestLoadConfigMonitor* 通过"
+      },
+      "plan_ref": "docs/CODEMAP_LSP_PLAN.md §6.6.1",
+      "files": "internal/lsp/config.go"
+    },
+    {
+      "id": "LSPMON-03",
+      "phase": "LSPMON",
+      "title": "LSP 生命周期集成 monitor",
+      "status": "done",
+      "depends_on": [],
+      "description": "initialized 中启动；等待 auto-update 完成后再监听；shutdown 中 cancel 并等待；日志经 window/logMessage。",
+      "acceptance_criteria": [
+        "启动顺序正确",
+        "优雅退出"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "LSP 集成测试通过"
+      },
+      "plan_ref": "docs/CODEMAP_LSP_PLAN.md §6.6.1",
+      "files": "internal/lsp/server.go/autoupdate.go/monitor.go/handlers_workspace.go"
+    },
+    {
+      "id": "LSPMON-04",
+      "phase": "LSPMON",
+      "title": "端到端验证与文档",
+      "status": "done",
+      "depends_on": [],
+      "description": "启动 LSP（monitor 开启）→ 新增 .go → 索引自动更新并搜到新符号；README/CODEMAP_LSP_PLAN 更新；CI 全绿。",
+      "acceptance_criteria": [
+        "端到端通过",
+        "文档更新"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "TestLSPMonitorAutoUpdates 通过；gofmt/vet/build/test 全绿"
+      },
+      "plan_ref": "docs/CODEMAP_LSP_PLAN.md §6.6.1",
+      "files": "README.md/CODEMAP_LSP_PLAN.md/monitor_integration_test.go"
     }
   ]
 }

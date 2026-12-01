@@ -25,9 +25,13 @@ const DefaultDebounce = 3 * time.Second
 // Options controls the monitor loop.
 type Options struct {
 	Debounce time.Duration
-	// OnUpdate is called after each successful reindex with whether it was a
-	// full rebuild. Nil is allowed.
+	// OnUpdate is called after each reindex with whether it was a full
+	// rebuild and any error. Nil is allowed.
 	OnUpdate func(full bool, err error)
+	// RunIndex overrides the reindex function. Callers that need to guard
+	// writes (e.g. the LSP's config verification and advisory lock) can
+	// inject a wrapper. Nil uses analyze.RunIndex.
+	RunIndex func(context.Context, *config.Config) error
 }
 
 // watcher is the subset of fsnotify.Watcher used by Run, factored out so
@@ -159,10 +163,14 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) error {
 		timerC = timer.C
 	}
 
+	reindexFn := opts.RunIndex
+	if reindexFn == nil {
+		reindexFn = runIndex
+	}
 	reindex := func() {
 		runCfg := *cfg // copy so the caller's config is never mutated
 		runCfg.Full = fullRebuild || cfg.Full
-		err := runIndex(ctx, &runCfg)
+		err := reindexFn(ctx, &runCfg)
 		completedFull := runCfg.Full
 		fullRebuild = false
 		pending = false

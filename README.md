@@ -278,12 +278,16 @@ codemap/
 go build -o codemap-lsp ./cmd/codemap-lsp
 
 codemap-lsp --index-path /abs/path/to/index.db --root /abs/path/to/repo \
-  [--auto-update=false]
+  [--auto-update=false] [--monitor=false] [--debounce=3s]
 ```
 
 - `--index-path`：索引库路径（默认 `<root>/.codemap/index.db`）。
 - `--root`：工作区根目录。
-- `--auto-update`：启动时后台执行一次增量索引更新（默认开启；`false` 时纯只读）。
+- `--auto-update`：启动时后台执行一次增量索引更新（默认开启；`false` 时只执行一次启动更新之外的动作）。
+- `--monitor`：**默认开启**，LSP 启动后会常驻监听工作区，代码变更时自动增量更新索引（规则同 `codemap monitor`，见 `docs/MONITOR.md`）；`--monitor=false` 或 `CODEMAP_MONITOR=false` 可关闭。
+- `--debounce`：monitor 防抖时间，默认 3 秒；也可用 `CODEMAP_DEBOUNCE` 设置。
+
+monitor 在启动的一次性 auto-update 完成后才启动，且与 auto-update 共用索引配置校验与写锁，因此不会并发写库；索引配置与 LSP 不一致时会跳过更新并记日志。`shutdown` 时会停止监听并等待在途更新结束。
 
 ### 编辑器接入
 

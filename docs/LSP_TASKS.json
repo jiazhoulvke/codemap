@@ -64,6 +64,11 @@
       "id": "P4",
       "title": "可选收尾：精确 token 范围/多编辑器配置/文档/CI",
       "exit_criteria": "纯 DB 光标解析（新库）；其他编辑器配置片段可用；README 与 CI 更新；全量验证通过"
+    },
+    {
+      "id": "P5",
+      "title": "工作区持续监听（默认开启）",
+      "exit_criteria": "LSP 默认监听变更并自动增量更新索引"
     }
   ],
   "tasks": [
@@ -1463,6 +1468,27 @@
         "README.md",
         "editors/README.md"
       ]
+    },
+    {
+      "id": "P5-01",
+      "phase": "P5",
+      "title": "LSP 默认启用 monitor",
+      "status": "done",
+      "depends_on": [],
+      "description": "initialized 后等待一次性 auto-update 完成，再启动 internal/monitor 监听工作区；复用配置校验与写锁；shutdown 优雅停止。",
+      "acceptance_criteria": [
+        "默认开启",
+        "--monitor=false 可关闭",
+        "不与 auto-update 并发写库",
+        "shutdown 停止"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "TestLSPMonitorAutoUpdates 通过"
+      },
+      "plan_ref": "docs/CODEMAP_LSP_PLAN.md §6.6.1",
+      "files": "internal/lsp/monitor.go"
     }
   ]
 }

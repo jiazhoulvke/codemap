@@ -14,18 +14,21 @@ import (
 // Server bundles the LSP protocol handler, the read-only DB connection and
 // lifecycle state.
 type Server struct {
-	cfg       *Config
-	db        *sql.DB
-	handler   *protocol.Handler
-	glsp      *glspserver.Server
-	logger    *Logger
-	enc       *Encoding
-	mu        sync.Mutex
-	stopOnce  sync.Once
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
-	explicitR bool
-	explicitI bool
+	cfg           *Config
+	db            *sql.DB
+	handler       *protocol.Handler
+	glsp          *glspserver.Server
+	logger        *Logger
+	enc           *Encoding
+	mu            sync.Mutex
+	stopOnce      sync.Once
+	cancel        context.CancelFunc
+	wg            sync.WaitGroup
+	monitorCancel context.CancelFunc
+	monitorWg     sync.WaitGroup
+	autoDone      chan struct{}
+	explicitR     bool
+	explicitI     bool
 }
 
 // Run starts the stdio LSP server. It blocks until the client exits.
