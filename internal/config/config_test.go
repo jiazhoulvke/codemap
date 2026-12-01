@@ -250,3 +250,35 @@ func TestLanguageOf(t *testing.T) {
 		t.Fatalf("explicit language gave %q", got)
 	}
 }
+
+func TestLanguageExplicitFlag(t *testing.T) {
+	dir := t.TempDir()
+	old, _ := os.Getwd()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(old)
+	t.Setenv("CODEMAP_LANGUAGE", "")
+	t.Setenv("CODEMAP_PLUGIN", "")
+
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LanguageExplicit {
+		t.Fatal("unset language should not be explicit")
+	}
+
+	flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	flags.String("language", "go", "")
+	if err := flags.Parse([]string{"--language=typescript"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(flags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.LanguageExplicit || cfg.Language != "typescript" {
+		t.Fatalf("explicit language not detected: %+v", cfg)
+	}
+}

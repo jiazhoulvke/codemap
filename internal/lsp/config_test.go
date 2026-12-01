@@ -1,10 +1,16 @@
 package lsp
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/spf13/pflag"
+
+	// Language plugins register themselves so DetectLanguage can find them.
+	_ "github.com/jiazhoulvke/codemap/internal/languages/golang"
+	_ "github.com/jiazhoulvke/codemap/internal/languages/typescript"
 )
 
 func newFlagSet(t *testing.T, args ...string) *pflag.FlagSet {
@@ -71,5 +77,21 @@ func TestLoadConfigLanguageFlag(t *testing.T) {
 	}
 	if cfg.Language != "typescript" {
 		t.Fatalf("language = %q, want typescript", cfg.Language)
+	}
+}
+
+func TestLoadConfigAutoDetectLanguage(t *testing.T) {
+	t.Setenv("CODEMAP_LANGUAGE", "")
+	t.Setenv("CODEMAP_PLUGIN", "")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "tsconfig.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(newFlagSet(t, "--root="+dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Language != "typescript" {
+		t.Fatalf("auto-detected language = %q, want typescript", cfg.Language)
 	}
 }

@@ -4,6 +4,8 @@ package golang
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/jiazhoulvke/codemap/internal/core"
@@ -22,6 +24,16 @@ type Plugin struct{}
 func (p *Plugin) Name() string         { return "go" }
 func (p *Plugin) Version() string      { return "0.1.0" }
 func (p *Plugin) Extensions() []string { return []string{".go"} }
+
+// LooksLike reports whether root looks like a Go workspace.
+func (p *Plugin) LooksLike(root string) bool {
+	for _, name := range []string{"go.mod", "go.work"} {
+		if st, err := os.Stat(filepath.Join(root, name)); err == nil && !st.IsDir() {
+			return true
+		}
+	}
+	return false
+}
 
 // Index analyses the requested packages and returns language-neutral indexes.
 // Test seams: replaced in tests to verify --jobs controls real parallelism.

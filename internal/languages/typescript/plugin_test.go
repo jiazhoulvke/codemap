@@ -148,3 +148,15 @@ func TestAppendRemainingCap(t *testing.T) {
 		t.Fatalf("wrong tail retained: 499=%t 500=%t 599=%t", seen["499"], seen["500"], seen["599"])
 	}
 }
+
+func TestLooksLikeTS(t *testing.T) {
+	root := t.TempDir()
+	p := &Plugin{}
+	if p.LooksLike(root) {
+		t.Fatal("empty dir should not look like TS")
+	}
+	writeFile(t, root, "package.json", `{"name":"x"}`)
+	if !p.LooksLike(root) {
+		t.Fatal("package.json should be detected as TS")
+	}
+}

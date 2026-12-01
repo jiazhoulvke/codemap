@@ -20,16 +20,17 @@ import (
 
 // Config is the resolved runtime configuration of codemap-lsp.
 type Config struct {
-	IndexPath  string
-	Root       string
-	AutoUpdate bool
-	Monitor    bool
-	Debounce   time.Duration
-	BuildTags  string
-	Jobs       int
-	IndexDeps  bool
-	DepDepth   int
-	Language   string
+	IndexPath        string
+	Root             string
+	AutoUpdate       bool
+	Monitor          bool
+	Debounce         time.Duration
+	BuildTags        string
+	Jobs             int
+	IndexDeps        bool
+	DepDepth         int
+	Language         string
+	LanguageExplicit bool
 }
 
 // RegisterFlags registers the codemap-lsp command line flags.
@@ -56,6 +57,7 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 	watch := true
 	debounce := monitor.DefaultDebounce
 	language := base.Language
+	languageExplicit := base.LanguageExplicit
 	if fs != nil {
 		if f := fs.Lookup("index-path"); f != nil && f.Changed {
 			indexPath = f.Value.String()
@@ -86,6 +88,7 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 			if err != nil {
 				return nil, err
 			}
+			languageExplicit = true
 		}
 	}
 	if os.Getenv("CODEMAP_AUTO_UPDATE") == "false" {
@@ -118,17 +121,24 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 		return nil, fmt.Errorf("lsp: resolve index path: %w", err)
 	}
 
+	if !languageExplicit {
+		if detected := core.DetectLanguage(absRoot); detected != "" {
+			language = detected
+		}
+	}
+
 	return &Config{
-		IndexPath:  filepath.ToSlash(absIndex),
-		Root:       filepath.ToSlash(absRoot),
-		AutoUpdate: autoUpdate,
-		Monitor:    watch,
-		Debounce:   debounce,
-		BuildTags:  base.BuildTags,
-		Jobs:       base.Jobs,
-		IndexDeps:  base.IndexDeps,
-		DepDepth:   base.DepDepth,
-		Language:   language,
+		IndexPath:        filepath.ToSlash(absIndex),
+		Root:             filepath.ToSlash(absRoot),
+		AutoUpdate:       autoUpdate,
+		Monitor:          watch,
+		Debounce:         debounce,
+		BuildTags:        base.BuildTags,
+		Jobs:             base.Jobs,
+		IndexDeps:        base.IndexDeps,
+		DepDepth:         base.DepDepth,
+		Language:         language,
+		LanguageExplicit: languageExplicit,
 	}, nil
 }
 
@@ -154,6 +164,13 @@ func (c *Config) ApplyInitialize(rootURI string, workspaceFolders []string, expl
 	}
 	if !explicitIndex {
 		c.IndexPath = filepath.ToSlash(filepath.Join(path, ".codemap", "index.db"))
+	}
+	// The editor's rootUri is the authoritative workspace; infer the language
+	// from it unless the user explicitly chose one.
+	if !c.LanguageExplicit {
+		if detected := core.DetectLanguage(c.Root); detected != "" {
+			c.Language = detected
+		}
 	}
 }
 

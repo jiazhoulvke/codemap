@@ -280,6 +280,8 @@ codemap index /path/to/frontend --language typescript --no-index-deps
 codemap search SomeName --index-path /path/to/frontend/.codemap/index.db
 ```
 
+不传 `--language` 时会自动识别：根目录有 `go.mod`/`go.work` → Go；有 `tsconfig.json`/`jsconfig.json`/`package.json`（或存在 JS/TS 源文件）→ TypeScript。两者都有时优先 Go。显式传 `--language` 或设置 `CODEMAP_LANGUAGE` 可覆盖。codemap-lsp 同样会按工作区根目录自动识别语言，无需额外传 `--language`。
+
 - 语法层用纯 Go 的 gotreesitter 抽取符号与候选引用；`.ts/.tsx/.js/.jsx/.mts/.cts/.mjs/.cjs` 均支持，`*.test.*`/`*.spec.*`/`*.d.ts` 及 `node_modules`/`dist`/`.next` 不索引。
 - 每个 `tsconfig.json` 为一个逻辑包；无 tsconfig 的文件归入 `syntactic` 包并标记 `IllTyped`。
 - 加 `--precise` 时，若项目装有 TypeScript ≤ 6（`node_modules/typescript/lib/tsserver.js`），会用 tsserver 的 `definition` 校正候选引用；引擎不可用会自动降级为纯语法索引。TS7 的 `tsc --lsp` 后端尚未实现。

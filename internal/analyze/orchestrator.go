@@ -45,6 +45,12 @@ func writeConfigMeta(db *sql.DB, values map[string]string) error {
 
 // RunIndex performs a full or incremental index depending on the stored state.
 func RunIndex(ctx context.Context, cfg *config.Config) error {
+	// Infer the language from the workspace when the user did not choose one.
+	if !cfg.LanguageExplicit {
+		if detected := core.DetectLanguage(cfg.Root); detected != "" {
+			cfg.Language = detected
+		}
+	}
 	db, err := storage.Open(cfg.IndexPath, false)
 	if err != nil {
 		return err
