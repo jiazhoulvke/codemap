@@ -41,3 +41,11 @@
 
 - 第一期仅实现 Go 插件。新增语言需添加插件并 blank import，核心层无需改动，但当前尚未有第二种语言验证该契约的跨语言普适性。
 - 符号 ID 的 `name` 型方案保证 Go 内唯一（同类型内字段名与方法名不可重名）；其他语言接入时需自行保证 ID 唯一性。
+
+## JS/TS 插件（实验性）
+
+- `impls` 仅覆盖显式 `implements`/`extends`/`override` 声明；TypeScript 的结构化类型、交叉/联合/mapped types 使"某接口的所有实现"不可穷举，LSP 实测对接口返回 0 条。
+- 默认引用边是语法层的**名称匹配候选边**，可能包含同名但不同实体的误报；`--precise` 用 tsserver `definition` 按文件过滤，可消除大部分跨文件误报，但对函数值回调、动态分派、反射式调用仍不完整。
+- 不索引 `node_modules`、`*.d.ts` 与 `dist/.next/build` 等构建产物；外部依赖符号查询不可用（与 Go 插件默认完整索引依赖的策略不同）。
+- 每个 `tsconfig.json` 被视为一个逻辑包；无 tsconfig 的项目只做纯语法索引并标记 `IllTyped`，没有语义保证。
+- 仅支持 TypeScript ≤ 6 的 tsserver 精确化；TS7 的 `tsc --lsp` 后端尚未实现。

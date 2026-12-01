@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "strict": true, "target": "ES2020" },
+  "include": ["**/*.ts", "**/*.tsx"]
+}

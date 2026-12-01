@@ -60,6 +60,7 @@ func (s *Server) runAutoUpdate(ctx context.Context) {
 		Jobs:      base.Jobs,
 		IndexDeps: base.IndexDeps,
 		DepDepth:  base.DepDepth,
+		Plugin:    base.Plugin,
 	}
 	s.logger.Info("auto-update starting: root=%s index=%s build_tags=%q index_deps=%t",
 		cfg.Root, cfg.IndexPath, cfg.BuildTags, cfg.IndexDeps)
@@ -102,7 +103,7 @@ func (s *Server) verifyConfig(cfg *baseconfig.Config) error {
 		"build_tags":   cfg.BuildTags,
 		"index_deps":   strconv.FormatBool(cfg.IndexDeps),
 		"dep_depth":    strconv.Itoa(baseconfig.DepDepthOf(cfg)),
-		"plugin":       "go",
+		"plugin":       cfg.Plugin,
 		"indexed_root": filepath.ToSlash(cfg.Root),
 	}
 	for _, key := range configKeys {

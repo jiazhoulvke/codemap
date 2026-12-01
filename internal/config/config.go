@@ -30,6 +30,8 @@ type Config struct {
 	Full          bool
 	IndexDeps     bool
 	DepDepth      int
+	Plugin        string
+	Precise       bool
 }
 
 func setDefaults(v *viper.Viper) {
@@ -46,6 +48,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("full", false)
 	v.SetDefault("index_deps", true)
 	v.SetDefault("dep_depth", DefaultDepDepth)
+	v.SetDefault("plugin", "go")
+	v.SetDefault("precise", false)
 }
 
 // DepDepthOf returns the effective depth limit. Negative values (the zero
@@ -98,6 +102,8 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 		Full:          v.GetBool("full"),
 		IndexDeps:     v.GetBool("index_deps"),
 		DepDepth:      v.GetInt("dep_depth"),
+		Plugin:        v.GetString("plugin"),
+		Precise:       v.GetBool("precise"),
 	}
 	// --no-index-deps is the explicit inverse of --index-deps. When supplied
 	// it always wins: --no-index-deps=true disables deps and

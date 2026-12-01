@@ -101,6 +101,12 @@ func AffectedPackages(root string, db *sql.DB, changes []Change) ([]string, erro
 		if c.Kind == "deleted" {
 			continue
 		}
+		if isJSOrTS(c.Path) {
+			if pkg := tsconfigPackage(root, c.Path); pkg != "" {
+				set[pkg] = true
+			}
+			continue
+		}
 		abs := filepath.Join(root, filepath.FromSlash(c.Path))
 		cfg := &packages.Config{Mode: packages.NeedName, Dir: root}
 		pkgs, err := packages.Load(cfg, "file="+abs)
@@ -171,4 +177,43 @@ func IsManifestChange(changes []Change) bool {
 		}
 	}
 	return false
+}
+
+// isJSOrTS reports whether a relative path is a JS/TS source file.
+func isJSOrTS(rel string) bool {
+	switch strings.ToLower(filepath.Ext(rel)) {
+	case ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs":
+		return true
+	}
+	return false
+}
+
+// tsconfigPackage maps a source file to its logical TS package, matching
+// internal/languages/typescript.packageID. Files without a tsconfig map to
+// the "syntactic" fallback package.
+func tsconfigPackage(root, rel string) string {
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	dir := filepath.Dir(abs)
+	for {
+		candidate := filepath.Join(dir, "tsconfig.json")
+		if _, err := os.Stat(candidate); err == nil {
+			configRel, err := filepath.Rel(root, candidate)
+			if err != nil {
+				return "syntactic"
+			}
+			configRel = filepath.ToSlash(configRel)
+			configRel = strings.TrimSuffix(configRel, "/tsconfig.json")
+			configRel = strings.TrimSuffix(configRel, "tsconfig.json")
+			configRel = strings.TrimPrefix(configRel, "./")
+			if configRel == "" || configRel == "." {
+				return "tsconfig"
+			}
+			return "tsconfig:" + configRel
+		}
+		if dir == root || filepath.Dir(dir) == dir {
+			break
+		}
+		dir = filepath.Dir(dir)
+	}
+	return "syntactic"
 }

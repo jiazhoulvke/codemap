@@ -271,6 +271,23 @@ codemap/
 
 核心、存储、查询层无需改动。插件契约可 JSON 序列化，后续可升级为 gRPC 子进程插件。
 
+### JS/TS 插件（实验性）
+
+目前已内置 JS/TS 插件，但需显式选择（Go 仍是默认）：
+
+```bash
+codemap index /path/to/frontend --plugin typescript --no-index-deps
+codemap search SomeName --index-path /path/to/frontend/.codemap/index.db
+```
+
+- 语法层用纯 Go 的 gotreesitter 抽取符号与候选引用；`.ts/.tsx/.js/.jsx/.mts/.cts/.mjs/.cjs` 均支持，`*.test.*`/`*.spec.*`/`*.d.ts` 及 `node_modules`/`dist`/`.next` 不索引。
+- 每个 `tsconfig.json` 为一个逻辑包；无 tsconfig 的文件归入 `syntactic` 包并标记 `IllTyped`。
+- 加 `--precise` 时，若项目装有 TypeScript ≤ 6（`node_modules/typescript/lib/tsserver.js`），会用 tsserver 的 `definition` 校正候选引用；引擎不可用会自动降级为纯语法索引。TS7 的 `tsc --lsp` 后端尚未实现。
+- 符号 ID 为 name-based：`ts:<pkg>#<Name>`、`ts:<pkg>#<Type>.<Member>`。
+- `impls` 仅识别显式 `implements`/`extends`/`override`，不支持结构化类型的全部实现（见 `docs/LIMITATIONS.md`）。
+
+插件切换会写进索引元数据，改变 `--plugin` 会触发全量重建。
+
 ## codemap-lsp
 
 `codemap-lsp` 是基于预构建索引的**轻量 LSP 服务**：只读 SQLite、无内存索引、只提供浏览类能力（跳转、引用、实现、符号搜索、悬停、调用层级），不做补全、诊断或实时编辑。codemap 支持多少语言，它就支持多少语言。
