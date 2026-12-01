@@ -81,6 +81,33 @@ func isOutOfWorkspace(p string) bool {
 	return false
 }
 
+// hasBuildConstraint reports whether a Go file declares a //go:build
+// constraint. Such files are excluded from the default build (and therefore
+// from the index) unless their tag happens to be active. We deliberately
+// treat any constraint as "not indexed": the cost of a rare false negative
+// for an always-active tag is far lower than reindexing build-tagged files
+// on every incremental run.
+func hasBuildConstraint(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	buf := make([]byte, 4096)
+	n, _ := f.Read(buf)
+	for _, line := range strings.Split(string(buf[:n]), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "//") {
+			if strings.HasPrefix(line, "//go:build") || strings.HasPrefix(line, "// +build") {
+				return true
+			}
+			continue
+		}
+		break // past the header/comment block
+	}
+	return false
+}
+
 // excludedDir reports whether a directory should be skipped. The rule covers
 // .git, .worktrees (git worktrees get their own index), vendor, testdata and
 // any directory whose name starts with '_'.
@@ -156,6 +183,13 @@ func (d *Detector) Scan() ([]Change, error) {
 		}
 		rec, ok := known[rel]
 		if !ok {
+			// The index is built with packages.Load(Tests: false), so test
+			// files and files excluded by build tags are never in the files
+			// table. Skipping them here avoids treating them as new on every
+			// incremental run (which would reindex their packages forever).
+			if strings.HasSuffix(base, "_test.go") || hasBuildConstraint(path) {
+				return nil
+			}
 			changes = append(changes, Change{Path: rel, Kind: "new"})
 			return nil
 		}

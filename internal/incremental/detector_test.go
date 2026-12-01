@@ -317,3 +317,31 @@ func TestLocalReplaceHashCached(t *testing.T) {
 		t.Fatalf("changed call: h=%q fp=%q err=%v", h3, fp3, err)
 	}
 }
+
+func TestDetectorSkipsTestAndBuildTaggedFiles(t *testing.T) {
+	db, dir := newTestTree(t)
+	// A normal file indexed in the DB.
+	addFile(t, db, dir, "keep.go", "package p\n", "example.com/p")
+	// Test file and build-tagged file present on disk but not in the DB
+	// (packages.Load with Tests:false never records them).
+	if err := os.WriteFile(filepath.Join(dir, "keep_test.go"), []byte("package p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tagged := filepath.Join(dir, "tagged.go")
+	if err := os.WriteFile(tagged, []byte("//go:build special\n\npackage p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	changes, err := New(dir, db).Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range changes {
+		if c.Path == "keep_test.go" || c.Path == "tagged.go" {
+			t.Errorf("non-indexable file %q reported as %s", c.Path, c.Kind)
+		}
+	}
+	if len(changes) != 0 {
+		t.Fatalf("expected no changes, got %+v", changes)
+	}
+}

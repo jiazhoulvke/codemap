@@ -94,6 +94,11 @@
       "id": "LSPMON",
       "title": "codemap-lsp 默认开启工作区 monitor",
       "exit_criteria": "LSP 启动后自动监听并增量更新索引；并发安全；端到端验证通过"
+    },
+    {
+      "id": "PERF2",
+      "title": "修复增量误判测试/build-tag文件",
+      "exit_criteria": "无变更增量从 38s 降到亚秒级"
     }
   ],
   "tasks": [
@@ -2320,6 +2325,26 @@
       },
       "plan_ref": "docs/CODEMAP_LSP_PLAN.md §6.6.1",
       "files": "README.md/CODEMAP_LSP_PLAN.md/monitor_integration_test.go"
+    },
+    {
+      "id": "PERF2-01",
+      "phase": "PERF2",
+      "title": "Detector 跳过非索引文件",
+      "status": "done",
+      "depends_on": [],
+      "description": "Detector.Scan 对未入库的 *_test.go 与含 //go:build 约束的文件跳过，避免每次增量把它们当新文件而反复重索引相关包。",
+      "acceptance_criteria": [
+        "测试文件不触发变更",
+        "build-tag 文件不触发变更",
+        "真实源码变更仍检测"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成：无变更增量 38s→0.2s；单文件变更 39s→3.3s",
+        "evidence": "TestDetectorSkipsTestAndBuildTaggedFiles 通过；真实库实测"
+      },
+      "plan_ref": "—",
+      "files": "internal/incremental/detector.go,docs/PERF.md"
     }
   ]
 }
