@@ -109,6 +109,11 @@
       "id": "TS",
       "title": "JS/TS 索引插件（P0+P1）",
       "exit_criteria": "语法层索引 + tsserver 精确化；真实项目可用；CI 全绿"
+    },
+    {
+      "id": "REV2",
+      "title": "第二轮审查修复（language + TS 插件）",
+      "exit_criteria": "5 项全部修复；CI 全绿"
     }
   ],
   "tasks": [
@@ -2440,6 +2445,28 @@
       },
       "plan_ref": "docs/TYPESCRIPT_PLAN.md",
       "files": "README.md, docs/*"
+    },
+    {
+      "id": "REV2-01",
+      "phase": "REV2",
+      "title": "审查修复：500上限/兼容回退/归一化/告警/测试",
+      "status": "done",
+      "depends_on": [],
+      "description": "修复 precise 500 引用上限用 len(kept) 导致重复/丢失；language 配置兼容旧 plugin 键（yaml/env）；新增 LanguageOf 并用于 LSP verifyConfig 与 currentConfig；malformed tsconfig 告警；补 tsserver 协议与上限单测。",
+      "acceptance_criteria": [
+        "上限正确",
+        "旧配置兼容",
+        "LSP 零值不失效",
+        "解析失败可见",
+        "测试覆盖"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "TestAppendRemainingCap / TestTSServerRequestCorrelation / TestLoadLanguageBackwardCompat 通过；CI 全绿"
+      },
+      "plan_ref": "—",
+      "files": "config.go/precise.go/discover.go/warn.go/autoupdate.go/orchestrator.go/engine tests"
     }
   ]
 }

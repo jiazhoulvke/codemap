@@ -103,7 +103,7 @@ func (s *Server) verifyConfig(cfg *baseconfig.Config) error {
 		"build_tags":   cfg.BuildTags,
 		"index_deps":   strconv.FormatBool(cfg.IndexDeps),
 		"dep_depth":    strconv.Itoa(baseconfig.DepDepthOf(cfg)),
-		"language":     cfg.Language,
+		"language":     baseconfig.LanguageOf(cfg),
 		"indexed_root": filepath.ToSlash(cfg.Root),
 	}
 	for _, key := range configKeys {

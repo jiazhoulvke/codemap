@@ -106,9 +106,13 @@ func discoverProjects(root string) ([]*tsconfig, error) {
 		}
 		if d.Name() == "tsconfig.json" || strings.HasSuffix(d.Name(), ".tsconfig.json") {
 			cfg, err := readTSConfig(path)
-			if err == nil {
-				out = append(out, cfg)
+			if err != nil {
+				// A malformed config would otherwise silently turn the whole
+				// project into the syntax-only fallback. Surface the reason.
+				warnf("typescript: skipping %s: %v", filepath.ToSlash(path), err)
+				return nil
 			}
+			out = append(out, cfg)
 		}
 		return nil
 	})
