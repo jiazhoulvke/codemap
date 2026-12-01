@@ -29,6 +29,18 @@ func (p *Plugin) Name() string         { return "typescript" }
 func (p *Plugin) Version() string      { return "0.1.0" }
 func (p *Plugin) Extensions() []string { return append([]string(nil), codeExtensions...) }
 
+// LooksLike reports whether root looks like a JS/TS workspace.
+func (p *Plugin) LooksLike(root string) bool {
+	for _, name := range []string{"tsconfig.json", "jsconfig.json", "package.json"} {
+		if st, err := os.Stat(filepath.Join(root, name)); err == nil && !st.IsDir() {
+			return true
+		}
+	}
+	// Also accept a root with source files but no manifest.
+	files, err := discoverCodeFiles(root)
+	return err == nil && len(files) > 0
+}
+
 // Test seams (package-level; not safe for parallel tests).
 var discoverProjectsForIndex = discoverProjects
 

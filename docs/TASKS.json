@@ -114,6 +114,11 @@
       "id": "REV2",
       "title": "第二轮审查修复（language + TS 插件）",
       "exit_criteria": "5 项全部修复；CI 全绿"
+    },
+    {
+      "id": "AUTODETECT",
+      "title": "语言自动识别",
+      "exit_criteria": "无 --language 时按特征文件识别；CLI/LSP 均生效"
     }
   ],
   "tasks": [
@@ -2467,6 +2472,27 @@
       },
       "plan_ref": "—",
       "files": "config.go/precise.go/discover.go/warn.go/autoupdate.go/orchestrator.go/engine tests"
+    },
+    {
+      "id": "AUTODETECT-01",
+      "phase": "AUTODETECT",
+      "title": "按特征文件自动识别语言",
+      "status": "done",
+      "depends_on": [],
+      "description": "core.DetectLanguage 遍历注册插件的可选 Detector 接口（go:go.mod/go.work；typescript:tsconfig/jsconfig/package.json 或源文件）；config 记录 LanguageExplicit；analyze.RunIndex 与 LSP LoadConfig/ApplyInitialize 在未显式指定时自动识别。",
+      "acceptance_criteria": [
+        "go.mod→go",
+        "tsconfig/package.json→typescript",
+        "显式参数优先",
+        "CLI 与 LSP 均生效"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "真实 TS 项目无 flag 索引得到 ts 符号；go fixture 得到 go；CI 全绿"
+      },
+      "plan_ref": "—",
+      "files": "core/detect.go, plugins, analyze, lsp"
     }
   ]
 }

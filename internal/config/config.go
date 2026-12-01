@@ -18,21 +18,22 @@ const DefaultDepDepth = 10
 
 // Config holds all runtime settings used by the CLI commands.
 type Config struct {
-	Root          string
-	IndexPath     string
-	BuildTags     string
-	Jobs          int
-	CaseSensitive bool
-	Fuzzy         bool
-	Regex         bool
-	Kind          string
-	Limit         int
-	JSON          bool
-	Full          bool
-	IndexDeps     bool
-	DepDepth      int
-	Language      string
-	Precise       bool
+	Root             string
+	IndexPath        string
+	BuildTags        string
+	Jobs             int
+	CaseSensitive    bool
+	Fuzzy            bool
+	Regex            bool
+	Kind             string
+	Limit            int
+	JSON             bool
+	Full             bool
+	IndexDeps        bool
+	DepDepth         int
+	Language         string
+	LanguageExplicit bool
+	Precise          bool
 }
 
 func setDefaults(v *viper.Viper) {
@@ -135,9 +136,12 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 	// Backward compatibility: users configured `plugin: typescript` or
 	// CODEMAP_PLUGIN before the flag was renamed to --language. Honour the old
 	// key when the new one was not explicitly set.
-	if !explicitlySet(v, flags, "language") && explicitlySet(v, flags, "plugin") {
+	langExplicit := explicitlySet(v, flags, "language")
+	if !langExplicit && explicitlySet(v, flags, "plugin") {
 		cfg.Language = v.GetString("plugin")
+		langExplicit = true
 	}
+	cfg.LanguageExplicit = langExplicit
 	// --no-index-deps is the explicit inverse of --index-deps. When supplied
 	// it always wins: --no-index-deps=true disables deps and
 	// --no-index-deps=false re-enables them even if a config file said false.
