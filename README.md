@@ -197,6 +197,7 @@ codemap export-scip index.scip
 | `--jobs` | index | 并行抽取 worker 数，`0` 为自动（上限 4） |
 | `--build-tags` | index | 构建标签，逗号分隔 |
 | `--no-index-deps` | index | 跳过依赖索引（默认会索引标准库 + 三方依赖的完整闭包）；`--index-deps=true` 可显式开启 |
+| `--dep-depth` | index | 依赖索引的最大 import 层数，默认 10（工作区包为第 0 层，超过 10 层的依赖不索引；`0` 视为未设置，用 `--no-index-deps` 彻底关闭） |
 | `--case-sensitive` | search | 区分大小写 |
 | `--fuzzy` / `--regex` | search | 模糊 / 正则模式（互斥） |
 | `--kind` / `--limit` | search | 按符号种类过滤 / 限制结果条数 |
@@ -318,7 +319,7 @@ monitor 在启动的一次性 auto-update 完成后才启动，且与 auto-updat
 ## 局限
 
 - `callers` 是**静态调用点**：不覆盖接口动态分派、函数值调用、反射/unsafe 调用。
-- 依赖库默认完整索引（标准库 + 三方模块）；用 `--no-index-deps` 可关闭，此时外部符号与接口不可用。
+- 依赖库默认完整索引（标准库 + 三方模块），最大 import 深度 10 层（可用 `--dep-depth=N` 调整；超过深度的依赖包不入库）；用 `--no-index-deps` 可彻底关闭，此时外部符号与接口不可用。
 - 不索引局部变量、`_`、`init`；`Tests=false`，`_test.go` 不参与索引。
 - 泛型接口采用保守的指纹字符串相等判定，可能漏判需要类型统一的场景。
 

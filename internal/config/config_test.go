@@ -101,3 +101,34 @@ func TestLoadIndexDepsFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadDepDepth(t *testing.T) {
+	dir := t.TempDir()
+	old, _ := os.Getwd()
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(old)
+
+	t.Setenv("CODEMAP_DEP_DEPTH", "")
+	cfg, err := Load(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DepDepth != 10 {
+		t.Fatalf("default dep_depth = %d, want 10", cfg.DepDepth)
+	}
+
+	flags := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	flags.Int("dep-depth", 10, "")
+	if err := flags.Parse([]string{"--dep-depth=3"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(flags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.DepDepth != 3 {
+		t.Fatalf("--dep-depth=3 gave %d", cfg.DepDepth)
+	}
+}

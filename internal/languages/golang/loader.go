@@ -48,6 +48,21 @@ func wantsIndexDeps(req core.IndexRequest) bool {
 	return v
 }
 
+// depDepthLimit returns the maximum import-graph distance from a workspace
+// package that may be indexed. Workspace packages are depth 0, their direct
+// imports depth 1, and so on. Missing/invalid values use the CLI default (10).
+func depDepthLimit(req core.IndexRequest) int {
+	raw, ok := req.Config["dep_depth"]
+	if !ok || raw == "" {
+		return 10
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 10
+	}
+	return n
+}
+
 // skipDeps is set by the incremental path: dependency data is already in the
 // database and only changes when go.mod/go.sum change (which triggers a full
 // rebuild). Re-extracting the entire closure on every incremental run is the

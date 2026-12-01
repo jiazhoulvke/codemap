@@ -9,6 +9,11 @@ import (
 	"github.com/spf13/viper"
 )
 
+// DefaultDepDepth is the default maximum import-graph distance indexed for
+// dependencies. A zero value in a directly-constructed Config is treated as
+// unset and normalized to this default.
+const DefaultDepDepth = 10
+
 // Config holds all runtime settings used by the CLI commands.
 type Config struct {
 	Root          string
@@ -23,6 +28,7 @@ type Config struct {
 	JSON          bool
 	Full          bool
 	IndexDeps     bool
+	DepDepth      int
 }
 
 func setDefaults(v *viper.Viper) {
@@ -38,6 +44,17 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("json", false)
 	v.SetDefault("full", false)
 	v.SetDefault("index_deps", true)
+	v.SetDefault("dep_depth", DefaultDepDepth)
+}
+
+// DepDepthOf returns the effective depth limit, normalizing the zero value of
+// directly-constructed Config structs to the CLI default. Use --no-index-deps
+// to disable dependency indexing entirely.
+func DepDepthOf(cfg *Config) int {
+	if cfg.DepDepth <= 0 {
+		return DefaultDepDepth
+	}
+	return cfg.DepDepth
 }
 
 // Load reads configuration from .codemap.yaml, CODEMAP_* environment
@@ -79,6 +96,7 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 		JSON:          v.GetBool("json"),
 		Full:          v.GetBool("full"),
 		IndexDeps:     v.GetBool("index_deps"),
+		DepDepth:      v.GetInt("dep_depth"),
 	}
 	// --no-index-deps is the explicit inverse of --index-deps. When supplied
 	// it always wins: --no-index-deps=true disables deps and
