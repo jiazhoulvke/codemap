@@ -44,18 +44,20 @@ func refineReferences(root, pkgPath string, files []string, refs []core.Referenc
 	}
 
 	kept := make([]core.Reference, 0, len(refs))
+	const maxChecked = 500
 	checked := 0
-	for _, r := range refs {
+	for i, r := range refs {
 		abs := filepath.ToSlash(filepath.Join(root, filepath.FromSlash(r.File)))
 		if _, ok := contents[abs]; !ok {
 			kept = append(kept, r)
 			continue
 		}
-		checked++
-		if checked > 500 {
-			kept = append(kept, refs[len(kept):]...)
+		if checked >= maxChecked {
+			// Cap reached: keep all remaining candidates verbatim.
+			kept = appendRemaining(kept, refs, i)
 			break
 		}
+		checked++
 		defs, err := srv.Definition(engine.Location{File: abs, Line: r.Line, Offset: r.Col})
 		if err != nil || len(defs) == 0 {
 			// Cannot resolve: keep the candidate rather than lose a true edge.
@@ -79,4 +81,16 @@ func refineReferences(root, pkgPath string, files []string, refs []core.Referenc
 		}
 	}
 	return kept, nil
+}
+
+// appendRemaining appends refs[from:] without re-checking them. Kept as a
+// helper so the cap boundary can be tested without a live tsserver.
+func appendRemaining(kept []core.Reference, refs []core.Reference, from int) []core.Reference {
+	if from < 0 {
+		from = 0
+	}
+	if from > len(refs) {
+		from = len(refs)
+	}
+	return append(kept, refs[from:]...)
 }

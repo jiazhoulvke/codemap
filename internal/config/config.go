@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/pflag"
@@ -52,6 +53,15 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("precise", false)
 }
 
+// LanguageOf returns the effective language name, normalizing the zero value
+// of directly-constructed Config structs to the default "go".
+func LanguageOf(cfg *Config) string {
+	if cfg.Language == "" {
+		return "go"
+	}
+	return cfg.Language
+}
+
 // DepDepthOf returns the effective depth limit. Negative values (the zero
 // value of directly-constructed Config) mean "unset" and normalize to the
 // CLI default; zero intentionally means "workspace only".
@@ -60,6 +70,23 @@ func DepDepthOf(cfg *Config) int {
 		return DefaultDepDepth
 	}
 	return cfg.DepDepth
+}
+
+// explicitlySet reports whether a key came from a flag, an environment
+// variable, or the config file (as opposed to a viper default).
+func explicitlySet(v *viper.Viper, flags *pflag.FlagSet, key string) bool {
+	if v.InConfig(key) {
+		return true
+	}
+	if val, ok := os.LookupEnv("CODEMAP_" + strings.ToUpper(strings.ReplaceAll(key, "-", "_"))); ok && val != "" {
+		return true
+	}
+	if flags != nil {
+		if f := flags.Lookup(strings.ReplaceAll(key, "_", "-")); f != nil && f.Changed {
+			return true
+		}
+	}
+	return false
 }
 
 // Load reads configuration from .codemap.yaml, CODEMAP_* environment
@@ -104,6 +131,12 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 		DepDepth:      v.GetInt("dep_depth"),
 		Language:      v.GetString("language"),
 		Precise:       v.GetBool("precise"),
+	}
+	// Backward compatibility: users configured `plugin: typescript` or
+	// CODEMAP_PLUGIN before the flag was renamed to --language. Honour the old
+	// key when the new one was not explicitly set.
+	if !explicitlySet(v, flags, "language") && explicitlySet(v, flags, "plugin") {
+		cfg.Language = v.GetString("plugin")
 	}
 	// --no-index-deps is the explicit inverse of --index-deps. When supplied
 	// it always wins: --no-index-deps=true disables deps and
