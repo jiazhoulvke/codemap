@@ -93,6 +93,18 @@ codemap index ./repo
 codemap index ./repo --no-index-deps
 ```
 
+### 自动更新索引（monitor）
+
+```bash
+# 常驻监听仓库，代码变更后自动增量更新（默认 3 秒防抖）
+codemap monitor ./repo
+
+# 自定义防抖时间
+codemap monitor ./repo --debounce 5s
+```
+
+Windows 下 monitor 基于 `ReadDirectoryChangesW`（`bWatchSubtree=TRUE`，单句柄递归监听整棵目录树），无需管理员权限；Linux/macOS 用 fsnotify 的对应后端。只处理 `.go`/`go.mod`/`go.sum`/`go.work` 变更，忽略 `.codemap`/`.git`/`vendor`/`.worktrees` 等目录。若监听缓冲区溢出导致事件丢失，会自动回退为全量重建。按 Ctrl+C 退出。详见 `docs/MONITOR.md`。
+
 ### 符号搜索
 
 ```bash
@@ -165,6 +177,7 @@ codemap export-scip index.scip
 | 命令 | 说明 |
 |---|---|
 | `codemap index [path]` | 建立或更新索引（增量/全量） |
+| `codemap monitor [path]` | 常驻监听代码变更并自动增量更新索引（详见 `docs/MONITOR.md`） |
 | `codemap status` | 显示索引状态，必要时创建空库 |
 | `codemap search <query>` | 符号搜索（子串/模糊/正则） |
 | `codemap refs <symbol>` | 查找符号的引用 |
@@ -177,7 +190,8 @@ codemap export-scip index.scip
 
 | 参数 | 适用命令 | 说明 |
 |---|---|---|
-| `--index-path` | 全部 | 索引数据库路径，默认 `<root>/.codemap/index.db`（`index` 命令会锚定到被索引项目的根目录；查询命令默认相对当前目录）。显式指定可覆盖。数据库与 `-wal`/`-shm`/锁文件都在 `.codemap/` 目录内 |
+| `--index-path` | 全部 | 索引数据库路径，默认 `<root>/.codemap/index.db`（`index`/`monitor` 命令会锚定到被索引项目的根目录；查询命令默认相对当前目录）。显式指定可覆盖。数据库与 `-wal`/`-shm`/锁文件都在 `.codemap/` 目录内 |
+| `--debounce` | monitor | 文件变更后的静默期，默认 3 秒；窗口内的多次变更合并为一次增量更新 |
 | `--root` | 全部 | 工作区根目录，默认 `.` |
 | `--full` | index | 强制全量重建并清除幽灵条目 |
 | `--jobs` | index | 并行抽取 worker 数，`0` 为自动（上限 4） |

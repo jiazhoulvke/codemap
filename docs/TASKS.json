@@ -84,6 +84,11 @@
       "id": "CR2",
       "title": "第二轮代码审查修复（5项）",
       "exit_criteria": "5 项问题全部修复并验证；CI 全绿"
+    },
+    {
+      "id": "MON",
+      "title": "codemap-monitor 自动增量更新",
+      "exit_criteria": "监听代码变更并自动增量更新索引；端到端验证通过；CI 全绿"
     }
   ],
   "tasks": [
@@ -2157,6 +2162,84 @@
       },
       "plan_ref": "—",
       "files": "plugin.go/*_test.go"
+    },
+    {
+      "id": "MON-01",
+      "phase": "MON",
+      "title": "调研 NTFS 变更监听机制并确定方案",
+      "status": "done",
+      "depends_on": [],
+      "description": "调研 ReadDirectoryChangesW（bWatchSubtree）与 NTFS USN Change Journal；Everything 用 USN 全盘索引；确定 codemap 用 fsnotify（Windows=ReadDirectoryChangesW），无需管理员权限、单句柄递归。产出 docs/MONITOR.md。",
+      "acceptance_criteria": [
+        "API 能力确认",
+        "方案文档产出"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "调研完成",
+        "evidence": "Microsoft Learn 官方文档 + fsnotify 源码核对"
+      },
+      "plan_ref": "—",
+      "files": "docs/MONITOR.md"
+    },
+    {
+      "id": "MON-02",
+      "phase": "MON",
+      "title": "实现 internal/monitor 监听核心",
+      "status": "done",
+      "depends_on": [],
+      "description": "事件过滤（.go/go.mod/go.sum/go.work，排除 .codemap/.git/vendor/.worktrees）；3 秒防抖合并；复用 analyze.RunIndex；fsnotify.ErrEventOverflow/ERROR_MORE_DATA 时强制全量重建；ctx 取消时 flush pending；watcher/runIndex seam 便于单测。",
+      "acceptance_criteria": [
+        "防抖合并",
+        "溢出回退全量",
+        "优雅关闭"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "核心实现完成",
+        "evidence": "5 个单测通过（过滤/防抖/溢出/关闭/忽略非代码）"
+      },
+      "plan_ref": "—",
+      "files": "internal/monitor/monitor.go"
+    },
+    {
+      "id": "MON-03",
+      "phase": "MON",
+      "title": "CLI 新增 monitor 子命令",
+      "status": "done",
+      "depends_on": [],
+      "description": "cobra 命令 codemap monitor [path]，--debounce 默认 3s；root/index-path 锚定规则与 index 一致；SIGINT/SIGTERM 优雅退出；fsnotify 提升为直接依赖。",
+      "acceptance_criteria": [
+        "CLI 可用",
+        "默认防抖 3s"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "CLI 完成",
+        "evidence": "codemap monitor --help 输出正确；go mod tidy 后 fsnotify 为 direct"
+      },
+      "plan_ref": "—",
+      "files": "internal/cmd/monitor.go/root.go/go.mod"
+    },
+    {
+      "id": "MON-04",
+      "phase": "MON",
+      "title": "端到端验证与文档更新",
+      "status": "done",
+      "depends_on": [],
+      "description": "真实 CLI 启动 monitor，新增 .go 文件后验证自动索引并搜索到新符号；README 增加 monitor 章节与参数表；全量测试。",
+      "acceptance_criteria": [
+        "端到端自动更新",
+        "README 更新",
+        "CI 全绿"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "验证完成",
+        "evidence": "TestMonitorEndToEnd 通过；gofmt/vet/build/test 全绿"
+      },
+      "plan_ref": "—",
+      "files": "README.md/integration_test.go"
     }
   ]
 }
