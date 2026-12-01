@@ -9,6 +9,7 @@ import (
 
 	"github.com/jiazhoulvke/codemap/internal/cmd"
 	_ "github.com/jiazhoulvke/codemap/internal/languages/golang"
+	_ "github.com/jiazhoulvke/codemap/internal/languages/typescript"
 )
 
 func main() {

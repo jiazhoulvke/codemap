@@ -104,6 +104,11 @@
       "id": "DEPTH",
       "title": "依赖索引深度上限",
       "exit_criteria": "默认 10 层，超过不索引；元数据参与配置一致性校验"
+    },
+    {
+      "id": "TS",
+      "title": "JS/TS 索引插件（P0+P1）",
+      "exit_criteria": "语法层索引 + tsserver 精确化；真实项目可用；CI 全绿"
     }
   ],
   "tasks": [
@@ -2371,6 +2376,70 @@
       },
       "plan_ref": "—",
       "files": "config.go/root.go/orchestrator.go/loader.go/plugin.go/lsp config"
+    },
+    {
+      "id": "TS-01",
+      "phase": "TS",
+      "title": "JS/TS 语法层插件",
+      "status": "done",
+      "depends_on": [],
+      "description": "gotreesitter 纯 Go 解析 TS/TSX/JS，抽符号/候选引用/方法集/摘要；tsconfig 项目发现；插件选择 --plugin。",
+      "acceptance_criteria": "真实项目 1285 符号/4743 引用",
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "真实前端副本建索引通过"
+      },
+      "plan_ref": "docs/TYPESCRIPT_PLAN.md",
+      "files": "internal/languages/typescript/*"
+    },
+    {
+      "id": "TS-02",
+      "phase": "TS",
+      "title": "多插件调度与增量适配",
+      "status": "done",
+      "depends_on": [],
+      "description": "analyze.selectPlugin 按 --plugin 选择；Detector 支持所有插件扩展名；AffectedPackages 按 tsconfig 映射。",
+      "acceptance_criteria": "默认 Go 不变；TS 增量 512ms",
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "全量回归通过"
+      },
+      "plan_ref": "docs/TYPESCRIPT_PLAN.md",
+      "files": "analyze/orchestrator.go, incremental/*"
+    },
+    {
+      "id": "TS-03",
+      "phase": "TS",
+      "title": "tsserver 精确化",
+      "status": "done",
+      "depends_on": [],
+      "description": "--precise 驱动 tsserver 换行 JSON 协议校正候选引用；引擎缺失时降级纯语法。",
+      "acceptance_criteria": "真实项目 precise 索引 6.5s",
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "真实前端副本 --precise 通过"
+      },
+      "plan_ref": "docs/TYPESCRIPT_PLAN.md",
+      "files": "typescript/engine/*, precise.go"
+    },
+    {
+      "id": "TS-04",
+      "phase": "TS",
+      "title": "测试与文档",
+      "status": "done",
+      "depends_on": [],
+      "description": "插件单测、过滤测试、JSON 注释测试；README/LIMITATIONS/TASKS 更新。",
+      "acceptance_criteria": "CI 全绿",
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "gofmt/vet/build/test 全绿"
+      },
+      "plan_ref": "docs/TYPESCRIPT_PLAN.md",
+      "files": "README.md, docs/*"
     }
   ]
 }

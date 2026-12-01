@@ -81,6 +81,39 @@ func isOutOfWorkspace(p string) bool {
 	return false
 }
 
+// isIndexableSource reports whether a path has an extension claimed by any
+// registered language plugin.
+func isIndexableSource(path string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	// .go is always indexable (the original behavior), even in test binaries
+	// that do not blank-import any plugin.
+	if ext == ".go" {
+		return true
+	}
+	for _, p := range core.All() {
+		for _, e := range p.Extensions() {
+			if ext == strings.ToLower(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isNonIndexedTest reports whether a JS/TS file is a test/spec file that the
+// plugin deliberately excludes.
+func isNonIndexedTest(base string) bool {
+	for _, suffix := range []string{
+		".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx",
+		".test.js", ".test.jsx", ".spec.js", ".spec.jsx",
+	} {
+		if strings.HasSuffix(base, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 // hasBuildConstraint reports whether a Go file declares a //go:build
 // constraint. Such files are excluded from the default build (and therefore
 // from the index) unless their tag happens to be active. We deliberately
@@ -178,16 +211,15 @@ func (d *Detector) Scan() ([]Change, error) {
 			}
 			return nil
 		}
-		if filepath.Ext(path) != ".go" {
+		if !isIndexableSource(path) {
 			return nil
 		}
 		rec, ok := known[rel]
 		if !ok {
-			// The index is built with packages.Load(Tests: false), so test
-			// files and files excluded by build tags are never in the files
-			// table. Skipping them here avoids treating them as new on every
-			// incremental run (which would reindex their packages forever).
-			if strings.HasSuffix(base, "_test.go") || hasBuildConstraint(path) {
+			// Test files and build-tagged files are never in the files table
+			// (Go uses Tests:false; JS/TS skips *.test/*.spec). Skipping them
+			// avoids treating them as new on every incremental run.
+			if strings.HasSuffix(base, "_test.go") || hasBuildConstraint(path) || isNonIndexedTest(base) {
 				return nil
 			}
 			changes = append(changes, Change{Path: rel, Kind: "new"})

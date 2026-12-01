@@ -24,7 +24,8 @@ func currentConfig(cfg *config.Config) map[string]string {
 		"tool_version": toolVersion,
 		"go_version":   runtime.Version(),
 		"build_tags":   cfg.BuildTags,
-		"plugin":       "go",
+		"plugin":       cfg.Plugin,
+		"precise":      strconv.FormatBool(cfg.Precise),
 		"index_deps":   strconv.FormatBool(cfg.IndexDeps),
 		"dep_depth":    strconv.Itoa(config.DepDepthOf(cfg)),
 		// indexed_root lets consumers (e.g. codemap-lsp) verify that their
@@ -79,7 +80,7 @@ func RunIndex(ctx context.Context, cfg *config.Config) error {
 }
 
 func fullIndex(ctx context.Context, cfg *config.Config, db *sql.DB) error {
-	plugin, err := selectPlugin()
+	plugin, err := selectPlugin(cfg.Plugin)
 	if err != nil {
 		return err
 	}
@@ -90,6 +91,7 @@ func fullIndex(ctx context.Context, cfg *config.Config, db *sql.DB) error {
 			"build_tags": cfg.BuildTags,
 			"index_deps": strconv.FormatBool(cfg.IndexDeps),
 			"dep_depth":  strconv.Itoa(config.DepDepthOf(cfg)),
+			"precise":    strconv.FormatBool(cfg.Precise),
 			"jobs":       strconv.Itoa(cfg.Jobs),
 		},
 	}
@@ -117,7 +119,7 @@ func fullIndex(ctx context.Context, cfg *config.Config, db *sql.DB) error {
 }
 
 func incrementalIndex(ctx context.Context, cfg *config.Config, db *sql.DB, changes []incremental.Change) error {
-	plugin, err := selectPlugin()
+	plugin, err := selectPlugin(cfg.Plugin)
 	if err != nil {
 		return err
 	}
@@ -167,6 +169,7 @@ func incrementalIndex(ctx context.Context, cfg *config.Config, db *sql.DB, chang
 				"build_tags": cfg.BuildTags,
 				"index_deps": strconv.FormatBool(cfg.IndexDeps),
 				"dep_depth":  strconv.Itoa(config.DepDepthOf(cfg)),
+				"precise":    strconv.FormatBool(cfg.Precise),
 				"skip_deps":  "true", // dependency data is already in the DB
 				"jobs":       strconv.Itoa(cfg.Jobs),
 			},
@@ -211,14 +214,19 @@ func incrementalIndex(ctx context.Context, cfg *config.Config, db *sql.DB, chang
 	return writeConfigMeta(db, currentConfig(cfg))
 }
 
-func selectPlugin() (core.LanguagePlugin, error) {
-	plugins := core.All()
-	if len(plugins) == 0 {
-		return nil, fmt.Errorf("analyze: no language plugin registered")
+func selectPlugin(name string) (core.LanguagePlugin, error) {
+	if name == "" {
+		plugins := core.All()
+		if len(plugins) == 0 {
+			return nil, fmt.Errorf("analyze: no language plugin registered")
+		}
+		return plugins[0], nil
 	}
-	// v1 registers exactly one plugin (Go). A future multi-plugin dispatcher
-	// can select by file extension without changing this package's contract.
-	return plugins[0], nil
+	p, ok := core.Get(name)
+	if !ok {
+		return nil, fmt.Errorf("analyze: unknown plugin %q", name)
+	}
+	return p, nil
 }
 
 // IndexStartedAt returns the stored high-water mark for diagnostics.
