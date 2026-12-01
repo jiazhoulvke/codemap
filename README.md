@@ -276,7 +276,7 @@ codemap/
 目前已内置 JS/TS 插件，但需显式选择（Go 仍是默认）：
 
 ```bash
-codemap index /path/to/frontend --plugin typescript --no-index-deps
+codemap index /path/to/frontend --language typescript --no-index-deps
 codemap search SomeName --index-path /path/to/frontend/.codemap/index.db
 ```
 
@@ -286,7 +286,7 @@ codemap search SomeName --index-path /path/to/frontend/.codemap/index.db
 - 符号 ID 为 name-based：`ts:<pkg>#<Name>`、`ts:<pkg>#<Type>.<Member>`。
 - `impls` 仅识别显式 `implements`/`extends`/`override`，不支持结构化类型的全部实现（见 `docs/LIMITATIONS.md`）。
 
-插件切换会写进索引元数据，改变 `--plugin` 会触发全量重建。
+插件切换会写进索引元数据，改变 `--language` 会触发全量重建。
 
 ## codemap-lsp
 

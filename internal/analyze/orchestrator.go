@@ -24,7 +24,7 @@ func currentConfig(cfg *config.Config) map[string]string {
 		"tool_version": toolVersion,
 		"go_version":   runtime.Version(),
 		"build_tags":   cfg.BuildTags,
-		"plugin":       cfg.Plugin,
+		"language":     cfg.Language,
 		"precise":      strconv.FormatBool(cfg.Precise),
 		"index_deps":   strconv.FormatBool(cfg.IndexDeps),
 		"dep_depth":    strconv.Itoa(config.DepDepthOf(cfg)),
@@ -80,7 +80,7 @@ func RunIndex(ctx context.Context, cfg *config.Config) error {
 }
 
 func fullIndex(ctx context.Context, cfg *config.Config, db *sql.DB) error {
-	plugin, err := selectPlugin(cfg.Plugin)
+	plugin, err := selectPlugin(cfg.Language)
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func fullIndex(ctx context.Context, cfg *config.Config, db *sql.DB) error {
 }
 
 func incrementalIndex(ctx context.Context, cfg *config.Config, db *sql.DB, changes []incremental.Change) error {
-	plugin, err := selectPlugin(cfg.Plugin)
+	plugin, err := selectPlugin(cfg.Language)
 	if err != nil {
 		return err
 	}

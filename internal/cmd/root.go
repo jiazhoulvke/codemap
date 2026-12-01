@@ -31,7 +31,7 @@ func NewRootCmd() *cobra.Command {
 	f.Bool("index-deps", true, "index dependencies (standard library and third-party modules)")
 	f.Bool("no-index-deps", false, "skip dependency indexing; index only the workspace packages")
 	f.Int("dep-depth", 10, "maximum import-graph depth for dependency indexing (0 = workspace only, 10 = default)")
-	f.String("plugin", "go", "language plugin to use (go, typescript)")
+	f.String("language", "go", "language to index (go, typescript)")
 	f.Bool("precise", false, "use an external semantic engine to refine JS/TS references (requires tsserver)")
 
 	root.AddCommand(
