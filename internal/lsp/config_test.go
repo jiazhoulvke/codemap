@@ -144,3 +144,26 @@ func TestApplyInitializeRedetectsLanguage(t *testing.T) {
 		t.Fatalf("expected detection log, got %v", logs)
 	}
 }
+
+func TestAutoUpdateConfigUsesResolvedLanguage(t *testing.T) {
+	s := &Server{cfg: &Config{
+		Root:             "/repo",
+		IndexPath:        "/repo/.codemap/index.db",
+		Language:         "typescript",
+		LanguageExplicit: false, // inferred from the workspace
+		BuildTags:        "integration",
+		Jobs:             7,
+		IndexDeps:        true,
+		DepDepth:         4,
+	}}
+	got := s.autoUpdateConfig()
+	if got.Language != "typescript" {
+		t.Fatalf("auto-update language = %q, want typescript", got.Language)
+	}
+	if got.LanguageExplicit {
+		t.Fatal("LanguageExplicit should be carried through, not set")
+	}
+	if got.Root != "/repo" || got.IndexPath != "/repo/.codemap/index.db" || got.BuildTags != "integration" || got.Jobs != 7 || got.DepDepth != 4 {
+		t.Fatalf("other config fields not carried: %+v", got)
+	}
+}

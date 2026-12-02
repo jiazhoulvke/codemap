@@ -46,22 +46,25 @@ func (s *Server) startAutoUpdate() {
 	}()
 }
 
+// autoUpdateConfig derives the index config from the server's resolved config.
+// It must use s.cfg (including the auto-detected language) rather than loading
+// a fresh CLI config, which would default to "go" and fail verifyConfig for a
+// workspace whose language was inferred from characteristic files.
+func (s *Server) autoUpdateConfig() *baseconfig.Config {
+	return &baseconfig.Config{
+		Root:             s.cfg.Root,
+		IndexPath:        s.cfg.IndexPath,
+		BuildTags:        s.cfg.BuildTags,
+		Jobs:             s.cfg.Jobs,
+		IndexDeps:        s.cfg.IndexDeps,
+		DepDepth:         s.cfg.DepDepth,
+		Language:         s.cfg.Language,
+		LanguageExplicit: s.cfg.LanguageExplicit,
+	}
+}
+
 func (s *Server) runAutoUpdate(ctx context.Context) {
-	// Load the same configuration the CLI uses (flag > env > yaml > default).
-	base, err := baseconfig.Load(nil)
-	if err != nil {
-		s.logger.Warn("auto-update skipped: config: %v", err)
-		return
-	}
-	cfg := &baseconfig.Config{
-		Root:      s.cfg.Root,
-		IndexPath: s.cfg.IndexPath,
-		BuildTags: base.BuildTags,
-		Jobs:      base.Jobs,
-		IndexDeps: base.IndexDeps,
-		DepDepth:  base.DepDepth,
-		Language:  base.Language,
-	}
+	cfg := s.autoUpdateConfig()
 	s.logger.Info("auto-update starting: root=%s index=%s build_tags=%q index_deps=%t",
 		cfg.Root, cfg.IndexPath, cfg.BuildTags, cfg.IndexDeps)
 
