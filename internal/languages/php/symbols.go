@@ -19,7 +19,7 @@ type symbolRange struct {
 // recovered by walking Parent() to the owning class/interface/trait. Constants
 // and namespace names are recovered with separate queries because the fact
 // rules cannot see them.
-func extractSymbols(pkg, file string, src []byte, facts gotreesitter.FactSet, lang *gotreesitter.Language, starts []int) ([]core.Symbol, map[string]symbolRange) {
+func extractSymbols(pkg, file string, src []byte, facts gotreesitter.FactSet, lang *gotreesitter.Language, starts []int, tree *gotreesitter.Tree) ([]core.Symbol, map[string]symbolRange) {
 	byID := make(map[string]core.Symbol)
 	ranges := make(map[string]symbolRange)
 
@@ -72,9 +72,7 @@ func extractSymbols(pkg, file string, src []byte, facts gotreesitter.FactSet, la
 	// Recover method containers from the AST. The direct Parent() of a
 	// method_declaration is declaration_list; the class/interface/trait is
 	// one level above that.
-	tree, err := gotreesitter.NewParser(lang).Parse(src)
-	if err == nil && tree != nil {
-		defer tree.Release()
+	{
 		q, qerr := gotreesitter.NewQuery("(method_declaration) @m", lang)
 		if qerr == nil {
 			cursor := q.Exec(tree.RootNode(), lang, src)
@@ -89,18 +87,7 @@ func extractSymbols(pkg, file string, src []byte, facts gotreesitter.FactSet, la
 					continue
 				}
 				methodName := string(nameNode.Text(src))
-				owner := ""
-				for parent := node.Parent(); parent != nil; parent = parent.Parent() {
-					switch parent.Type(lang) {
-					case "class_declaration", "interface_declaration", "trait_declaration":
-						if n := parent.ChildByFieldName("name", lang); n != nil {
-							owner = string(n.Text(src))
-						}
-					}
-					if owner != "" {
-						break
-					}
-				}
+				owner := ownerOf(node, lang, src)
 				if owner == "" {
 					continue
 				}
@@ -119,7 +106,17 @@ func extractSymbols(pkg, file string, src []byte, facts gotreesitter.FactSet, la
 					break
 				}
 				n := match.Captures[0].Node
-				add(string(n.Text(src)), "", "constant", "", n.StartByte(), n.EndByte(), "")
+				// Class constants must be container-qualified just like methods;
+				// otherwise two classes defining const A collide on one ID. The
+				// initializer text is kept as a signature so a value change alters
+				// ExportHash and propagates to importers.
+				shape := ""
+				if parent := n.Parent(); parent != nil && parent.NamedChildCount() > 1 {
+					if value := parent.NamedChild(1); value != nil {
+						shape = string(value.Text(src))
+					}
+				}
+				add(string(n.Text(src)), ownerOf(n, lang, src), "constant", "", n.StartByte(), n.EndByte(), shape)
 			}
 		}
 	}
@@ -137,4 +134,20 @@ func qualifiedName(pkg, container, name string) string {
 		return pkg + "." + container + "." + name
 	}
 	return pkg + "." + name
+}
+
+// ownerOf walks up from a declaration node to the nearest enclosing
+// class/interface/trait and returns its name. The direct parent of a
+// method_declaration (or const_element) is declaration_list, so the owner is
+// one or more levels up. Global declarations have no owner.
+func ownerOf(node *gotreesitter.Node, lang *gotreesitter.Language, src []byte) string {
+	for parent := node.Parent(); parent != nil; parent = parent.Parent() {
+		switch parent.Type(lang) {
+		case "class_declaration", "interface_declaration", "trait_declaration":
+			if n := parent.ChildByFieldName("name", lang); n != nil {
+				return string(n.Text(src))
+			}
+		}
+	}
+	return ""
 }

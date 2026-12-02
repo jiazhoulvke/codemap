@@ -171,8 +171,8 @@ func indexPackage(root, pkgPath string, files []string) core.PackageIndex {
 	var symbols []core.Symbol
 	var refs []core.Reference
 	var methodSets []core.MethodSet
-	allFacts := make([]gotreesitter.FactSet, 0, len(files))
 	relFiles := make([]string, 0, len(files))
+	interfaces := make(map[string]bool)
 
 	type parsedFile struct {
 		rel    string
@@ -202,16 +202,18 @@ func indexPackage(root, pkgPath string, files []string) core.PackageIndex {
 		facts := program.Extract(tree)
 		rel := relativeTo(root, file)
 		starts := lineStarts(data)
-		syms, ranges := extractSymbols(pkgPath, rel, data, facts, lang, starts)
+		syms, ranges := extractSymbols(pkgPath, rel, data, facts, lang, starts, tree)
+		for name := range interfaceNames(tree, lang, data) {
+			interfaces[name] = true
+		}
 		symbols = append(symbols, syms...)
 		methodSets = append(methodSets, extractMethodSets(pkgPath, facts, syms)...)
-		allFacts = append(allFacts, facts)
 		relFiles = append(relFiles, rel)
 		parsed = append(parsed, parsedFile{rel: rel, src: data, lang: lang, tree: tree, ranges: ranges, starts: starts})
 	}
 
 	for _, pf := range parsed {
-		refs = append(refs, extractReferences(pkgPath, pf.rel, pf.src, pf.tree, pf.lang, symbols, pf.ranges, pf.starts)...)
+		refs = append(refs, extractReferences(pkgPath, pf.rel, pf.src, pf.tree, pf.lang, symbols, pf.ranges, pf.starts, interfaces)...)
 		pf.tree.Release()
 	}
 
@@ -237,7 +239,7 @@ func indexPackage(root, pkgPath string, files []string) core.PackageIndex {
 		msDedup = append(msDedup, ms)
 	}
 
-	summary := buildSummary(pkgPath, relFiles, allFacts, false)
+	summary := buildSummary(pkgPath, relFiles, symbols, false)
 	return core.PackageIndex{
 		PkgPath:    pkgPath,
 		Symbols:    symbols,

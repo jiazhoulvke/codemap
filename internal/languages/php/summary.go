@@ -7,21 +7,17 @@ import (
 	"strings"
 
 	"github.com/jiazhoulvke/codemap/internal/core"
-	gotreesitter "github.com/odvcencio/gotreesitter"
 )
 
 // buildSummary produces per-package metadata used for incremental pruning.
-// ExportHash covers top-level declaration names and shapes; a change confined
-// to a function body does not invalidate importers.
-func buildSummary(pkgPath string, files []string, facts []gotreesitter.FactSet, illTyped bool) core.PackageSummary {
-	parts := make([]string, 0)
-	for _, fs := range facts {
-		for _, d := range fs.Declarations {
-			if d.Container != "" {
-				continue
-			}
-			parts = append(parts, d.Name+" "+d.Kind+" "+d.Shape)
-		}
+// The ExportHash covers every declared name and kind — including constants and
+// properties that are recovered by queries and are absent from FactSet. A
+// change confined to a function body leaves the hash unchanged, so importers
+// are not needlessly reindexed; changing a public constant does change it.
+func buildSummary(pkgPath string, files []string, symbols []core.Symbol, illTyped bool) core.PackageSummary {
+	parts := make([]string, 0, len(symbols))
+	for _, s := range symbols {
+		parts = append(parts, s.ID+" "+s.Kind+" "+s.Signature)
 	}
 	sort.Strings(parts)
 	h := sha256.Sum256([]byte(strings.Join(parts, "\n")))

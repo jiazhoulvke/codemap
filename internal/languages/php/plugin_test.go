@@ -53,12 +53,12 @@ echo $svc->greet('world');
 		t.Fatalf("pkg = %q, want composer", pkg.PkgPath)
 	}
 	want := map[string]bool{
-		"php:composer#Greeter":           true,
-		"php:composer#UserService":       true,
-		"php:composer#UserService.greet": true, // container recovered
-		"php:composer#VERSION":           true, // const recovered
-		"php:composer#$name":             true,
-		"php:composer#helper":            true,
+		"php:composer#Greeter":             true,
+		"php:composer#UserService":         true,
+		"php:composer#UserService.greet":   true, // container recovered
+		"php:composer#UserService.VERSION": true, // class const container-qualified
+		"php:composer#$name":               true,
+		"php:composer#helper":              true,
 	}
 	for _, s := range pkg.Symbols {
 		delete(want, s.ID)
@@ -68,16 +68,15 @@ echo $svc->greet('world');
 	}
 
 	// Both Greeter.greet and UserService.greet are named "greet"; the
-	// syntax-level resolver keeps the first-seen symbol, so accept either.
+	// concrete class method must win over the interface signature.
 	found := false
 	for _, r := range pkg.References {
-		if r.File == "src/app.php" && r.Line == 3 &&
-			(r.ToSymbolID == "php:composer#UserService.greet" || r.ToSymbolID == "php:composer#Greeter.greet") {
+		if r.File == "src/app.php" && r.Line == 3 && r.ToSymbolID == "php:composer#UserService.greet" {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("no reference to a greet method from app.php")
+		t.Fatal("call must resolve to the concrete UserService.greet")
 	}
 }
 
@@ -136,5 +135,29 @@ func TestMalformedComposerWarns(t *testing.T) {
 	}
 	if len(warnings) == 0 || !strings.Contains(warnings[0], "composer.json") {
 		t.Fatalf("expected warning, got %v", warnings)
+	}
+}
+
+func TestExportHashIncludesQueryRecoveredSymbols(t *testing.T) {
+	hashFor := func(src string) string {
+		root := t.TempDir()
+		writeFile(t, root, "composer.json", `{"name":"a"}`)
+		writeFile(t, root, "a.php", src)
+		res, err := (&Plugin{}).Index(context.Background(), core.IndexRequest{Root: root, Config: map[string]string{"jobs": "1"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Packages[0].Summary.ExportHash
+	}
+	before := hashFor(`<?php class C { const A = 1; }`)
+	after := hashFor(`<?php class C { const A = 999999; }`)
+	if before == after {
+		t.Fatal("changing a class constant must change ExportHash")
+	}
+	// A body-only change must not invalidate importers.
+	body := hashFor(`<?php class C { const A = 1; function f(){ return 1; } }`)
+	body2 := hashFor(`<?php class C { const A = 1; function f(){ return 2; } }`)
+	if body != body2 {
+		t.Fatal("body-only change must not change ExportHash")
 	}
 }
