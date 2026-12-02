@@ -41,7 +41,12 @@ codemap 目前支持 Go 与 TypeScript/JavaScript（含 `.vue`）。本文评估
 
 文件结构对齐 typescript 插件（同构，但**不可直接复用**——TS 的 `extractSymbols`/`extractReferences`/`parsedSegment` 等均为包内未导出）：
 
-- `plugin.go` — 实现 `core.LanguagePlugin` 四方法：`Name()="php"`、`Version()`、`Extensions()=[".php",".phtml"]`、`Index()`；同时实现 `Detector.LooksLike(root)` 检测 `composer.json`。
+- `plugin.go` — 实现 `core.LanguagePlugin` 四方法：`Name()="php"`、`Version()`、`Extensions()=[".php",".phtml"]`、`Index()`；同时实现 `Detector.LooksLike(root)`。
+
+  `LooksLike` 的判定需要明确两条边界：
+
+  1. **混合项目冲突（必须处理）**：`core.DetectLanguage`（`internal/core/detect.go:30-36`）除 `go` 优先外按插件名字典序，`"php" < "typescript"`。一个同时有 `composer.json` 与 `package.json`/`tsconfig.json` 的全栈仓库（如 Laravel + Vue）会被优先识别为 PHP，前端代码完全不索引。本阶段约定：**PHP 的 `LooksLike` 在根目录存在 JS/TS manifest（`package.json`/`tsconfig.json`/`jsconfig.json`）时返回 false**，把选择权交给 TypeScript；此类项目若要索引 PHP，须显式传 `--language php`（此时按单库单语言建索引，前端另行建库）。实施时需在 `lsp/config_test.go` 加一个"混合清单 → typescript"的用例锁定该行为。
+  2. **无 composer.json 的遗留项目**：TS 插件在 manifest 缺失时会遍历源码文件兜底（`typescript/plugin.go:40` 起）。PHP 本阶段**不做源码兜底**（PHP 脚本目录缺乏可靠特征，误判代价高）；没有 `composer.json` 的纯脚本项目必须显式 `--language php`。这是刻意取舍，需写入 README 的自动识别说明。
 - `grammar.go` — `php.Language()` + 自定义 `DeclarationRule` 表（见 1.2）。
 - `discover.go` — 扫描 `composer.json` 作为逻辑包锚点（仿 TS 的 `discoverProjects`）。
 - `id.go` — 符号 ID `php:<pkg>#<Name>` / `php:<pkg>#<Type>.<Member>`；`packageID` 生成规则必须与增量层镜像一致。
@@ -62,7 +67,7 @@ codemap 目前支持 Go 与 TypeScript/JavaScript（含 `.vue`）。本文评估
 1. **`AffectedPackages`（`internal/incremental/packages.go:92-125`）**：新增/修改的 `.php` 若不在 files 表，会回落到 Go 的 `packages.Load("file=...")` 而得到空 pkg → 静默漏更新。必须新增 `isPHP(rel)` 与 `composerPackage(root, rel)`（仿 `tsconfigPackage` 的向上找配置 + Rel 归一），并与插件 `id.go` 的 `packageID` **逐字符镜像**。
 2. **manifest 全量重建**：`RecordManifests`（`packages.go:16-33`）、`IsManifestChange`（`:172-180`）、`detector.go:198-214` 三处需把 `composer.json`/`composer.lock` 纳入；新增/删除 composer.json 会改变包集合，必须触发全量重建以清除幽灵包。
 3. **monitor `relevant()`（`internal/monitor/monitor.go:67-84`）**：当前硬编码 `.go`，`.php`（以及 `.ts`）变更根本不触发 monitor 更新。改为从 `core.All()` 收集所有插件扩展名（推荐，顺带修复 TS），或至少白名单加 `.php`/`composer.json`。
-4. **测试文件排除**：若 PHP 插件排除 `*Test.php` 或 `tests/`，需同步 `detector.go:103-116` 的 `isNonIndexedTest`，否则被排除文件每次增量都当"新增"。若索引所有 `.php` 则无需改。
+4. **测试文件排除（本阶段明确决策：不排除）**：PHPUnit 的 `*Test.php`/`*Tests.php` 与 `tests/` 目录是默认约定，但本阶段**索引所有 `.php` 文件**，与"不索引 Go `_test.go`"的规则不同——理由是 PHP 测试类也是有价值的符号来源，且排除会让包依赖图不完整。因此 `detector.go:103-116` 的 `isNonIndexedTest` **无需改动**。若将来改为排除，必须同时在该函数的后缀列表加入 `Test.php`/`Tests.php`，否则被排除文件每次增量都当"新增"，触发无谓重建——这一耦合关系必须记住。
 5. `vendor/` 已在 `detector.go:148-156` 的排除列表，无需额外改。
 
 ### 2.4 配置与 LSP（字符串自然支持，但有潜在 bug）
@@ -120,7 +125,8 @@ codemap 目前支持 Go 与 TypeScript/JavaScript（含 `.vue`）。本文评估
 2. 插件单测：符号（含 method container/const）、四类调用引用、LooksLike、过滤规则。
 3. 增量单测：`.php` new/modified/deleted、`composerPackage` 与 `packageID` 一致、composer.json 变更触发全量重建、monitor relevant 接受 `.php`。
 4. 端到端：`testdata/phpfixture` 建索引 → `search`/`refs` 命中 → 修改后增量可查 → 新增 composer.json 触发全量重建。
-5. LSP：PHP 项目靠自动识别启动后，auto-update 与 monitor 均能通过 verifyConfig 并更新索引。
+5. LSP 通用回归（非 PHP 专项，见 2.4 与风险表：语言来源 bug 已独立修复）：靠自动识别语言的仓库启动后，auto-update 与 monitor 均能通过 verifyConfig 并更新索引；PHP 实施时直接复用该能力，无需为 PHP 单独改 LSP 语言逻辑。
+6. 混合清单回归：根目录同时有 `composer.json` 与 `package.json` 时，自动识别选中 `typescript`（锁定 2.1 的冲突处理约定）。
 
 ## 七、关键文件清单
 
