@@ -9,7 +9,7 @@ codemap 目前支持 Go 与 TypeScript/JavaScript（含 `.vue`）。本文评估
 ### 1.1 grammar 可用性
 
 - gotreesitter 内置 `grammars.PhpLanguage()`，能完整解析 PHP AST：`namespace_definition`、`class_declaration`、`interface_declaration`、`trait_declaration`、`method_declaration`、`function_definition`、`const_declaration`/`const_element`、`property_declaration`/`property_element`、各类调用表达式。
-- 结论：**parser 层零障碍**，与 Vue 需要自己分块不同，PHP 不需要预处理源码。
+- 结论：**parser 层无需预处理源码**（与 Vue 需要自己分块不同）。实测混合 HTML/PHP 文件时，`<?php ?>` 之外的 HTML 被解析为 `(text)` / `(text_interpolation)` 节点，但 PHP 代码的位置仍是整文件坐标，因此符号定位不受影响；该边界的 query 注意事项见「三、风险清单」。
 
 ### 1.2 FactProgram 不可用（关键差异）
 
@@ -45,10 +45,11 @@ codemap 目前支持 Go 与 TypeScript/JavaScript（含 `.vue`）。本文评估
 - `grammar.go` — `php.Language()` + 自定义 `DeclarationRule` 表（见 1.2）。
 - `discover.go` — 扫描 `composer.json` 作为逻辑包锚点（仿 TS 的 `discoverProjects`）。
 - `id.go` — 符号 ID `php:<pkg>#<Name>` / `php:<pkg>#<Type>.<Member>`；`packageID` 生成规则必须与增量层镜像一致。
-- `symbols.go` — `FactSet` → `core.Symbol`；用 scoped query 补 method 的 container（对每个 `method_declaration` 用 `Parent()`/祖先节点找最近的 `class_declaration`/`interface_declaration`/`trait_declaration` 的 name）。
+- `symbols.go` — `FactSet` → `core.Symbol`；用 scoped query 补 method 的 container。实测 `method_declaration` 的直接 `Parent()` 是 `declaration_list`（不是 class 节点），必须沿 `Parent()` 再上溯一级才能拿到 `class_declaration`/`interface_declaration`/`trait_declaration` 的 `name` 字段。若只看直接 parent 会得到空 container，方法 ID 退化为 `php:<pkg>#greet` 而非 `php:<pkg>#C.greet`，`impls`/`refs` 归属随之失效——单测必须断言 method ID 含类型前缀。
 - `const.go`（或并入 symbols）— 用 query `(const_element (name) @n)` 补常量符号；namespace 用 `(namespace_definition (namespace_name (name) @n))` 作为可选前缀。
 - `refs.go` — 按 1.3 的精准 query 建候选边，复用 TS 的"包级符号表 + 名字匹配 + enclosingSymbol 去重"思路。
-- `summary.go` / `methodsets.go` — 对齐 TS 的 ExportHash 与 dedup 模式。
+- `summary.go` — 对齐 TS 的 ExportHash 计算与包级文件列表（用于增量剪枝）。
+- `methodsets.go` — 对齐 TS 的 `extractMethodSets`（`typescript/methodsets.go:13-61`）：它只从 `facts.Declarations` 中收集**显式声明**的方法/字段，按 container 分组产出 `core.MethodSet`；与 ExportHash、package 级符号去重是三件独立的事，不要混改。注意：TS 该实现不建模继承，`IsInterface` 硬编码为 `true`（详见「五、明确不做」中关于 `impls` 的说明）。
 
 ### 2.2 注册链路（必改）
 
@@ -90,8 +91,8 @@ codemap 目前支持 Go 与 TypeScript/JavaScript（含 `.vue`）。本文评估
 | `packageID` 两侧漂移 | 高 | `php/id.go` 与 `incremental/packages.go:composerPackage` 是两份镜像代码，任一改错都会让增量更新静默失效。缓解：用一个共同的字符串规则约定 + 交叉测试（让增量算出的 pkg 必须能在插件的 groups 里匹配到）。 |
 | monitor `relevant()` 漏掉 PHP | 高 | 不改则 PHP 自动增量形同虚设（TS 也受此影响）。缓解：改为从插件注册表收集扩展名，并加单测。 |
 | 泛化引用 query 误报 | 中 | `(name) @id` 会把 namespace/参数/局部变量当引用。缓解：只用四种精准 call query；`scoped_call_expression` 捕获中过滤类名；保留 `--precise` 不可用的说明。 |
-| 混合 HTML/PHP 文件 | 中 | `.php` 含大量 `<?php ?>` 之外的 HTML，字节位置需按整文件算（复用 `fullStarts`/`offset` 框架，offset=0 即可，grammar 自身处理 php_tag）。 |
-| LSP auto-update 语言不一致 | 中 | 自动识别的 PHP 项目被 verifyConfig 拒绝更新。缓解：统一 `autoupdate.go` 与 `monitor.go` 的 Language 来源（独立修复，惠及 TS）。 |
+| 混合 HTML/PHP 文件 | 中 | 实测 grammar 返回的字节/行列已是整文件坐标（`<?php ?>` 前的 HTML 行也算在内），因此复用 `fullStarts`/`offset` 框架时 `offset=0` 即可。但 HTML 部分会被解析为 `(text)` / `(text_interpolation)` 节点：当前精准 call query 不会命中它们，若日后放宽为泛化 query（如 `(name) @id`），HTML 文本可能被误当标识符。实施时坚持 1.3 的精准 query，不为覆盖短标签/内联表达式而放宽。 |
+| LSP auto-update 语言不一致 | ~~中~~ 已解决 | 自动识别的 PHP 项目被 verifyConfig 拒绝更新。已于调研阶段独立修复：`autoupdate.go` 改用 `s.cfg.Language`（与 `monitor.go` 一致），并补 `TestAutoUpdateConfigUsesResolvedLanguage`；该修复惠及现有 TypeScript 项目。PHP 实施时无需再处理。 |
 | 动态特性覆盖不了 | 低（固有） | `__call`/`__get`、变量函数名、反射、`call_user_func` 静态分析不可见。缓解：写入 LIMITATIONS。 |
 
 ## 四、工作量估计（P0 范围）
@@ -111,6 +112,7 @@ codemap 目前支持 Go 与 TypeScript/JavaScript（含 `.vue`）。本文评估
 - `--precise` 对 PHP 生效（需 phpactor / intelephense LSP + 通用 LSP 客户端）。
 - PHP 动态特性（魔术方法、变量函数、反射）的精确引用。
 - `.phtml` 之外的模板引擎（Blade/Twig/Smarty）——若需要应按 Vue 的分块思路另立任务。
+- **继承关系与 `impls` 的完整语义**：PHP 的 `extends` / `implements` 分别落在 `base_clause` / `class_interface_clause` 节点（实测确认），本阶段不抽取这些关系。与 TypeScript 插件一致（`typescript/methodsets.go` 不建模继承、`IsInterface` 硬编码 `true`），PHP 的 `impls` **只能返回显式声明了对应方法的类型**，不能回答"某接口的所有实现类"这类问题。若后续需要 Laravel contracts 风格的接口→实现查询，需扩展 MethodSet 建模并另立任务。
 
 ## 六、验证清单
 
