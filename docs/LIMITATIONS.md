@@ -49,3 +49,9 @@
 - 不索引 `node_modules`、`*.d.ts` 与 `dist/.next/build` 等构建产物；外部依赖符号查询不可用（与 Go 插件默认完整索引依赖的策略不同）。
 - 每个 `tsconfig.json` 被视为一个逻辑包；无 tsconfig 的项目只做纯语法索引并标记 `IllTyped`，没有语义保证。
 - 仅支持 TypeScript ≤ 6 的 tsserver 精确化；TS7 的 `tsc --lsp` 后端尚未实现。
+
+### .vue 单文件组件
+
+- 仅索引 `<script>` / `<script setup>` 块内的符号与引用；`<template>` 插值、指令表达式中的引用暂不解析。
+- `--precise` 不对 `.vue` 生效：tsserver 不认识 `.vue`，需要 Volar 的虚拟文件位置映射；`.vue` 的引用保留语法层候选边。
+- 无 `<script>` 块的 `.vue` 文件会被跟踪（进入 files 表），但不产生符号。

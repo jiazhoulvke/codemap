@@ -77,6 +77,9 @@ func TestFilterSkipsNonIndexedFiles(t *testing.T) {
 	}{
 		{"src/main.ts", true},
 		{"src/main.tsx", true},
+		{"src/Widget.vue", true},
+		{"src/Widget.test.vue", false},
+		{"src/Widget.spec.vue", false},
 		{"src/main.test.ts", false},
 		{"src/main.spec.tsx", false},
 		{"src/types.d.ts", false},
@@ -174,9 +177,126 @@ func TestLanguageForJSX(t *testing.T) {
 		{"a.ts", grammarTS},
 		{"a.mts", grammarTS},
 		{"a.cts", grammarTS},
+		{"a.vue", grammarVue},
 	} {
 		if got := languageFor(tc.file); got != tc.want {
 			t.Errorf("languageFor(%q) = %v, want %v", tc.file, got, tc.want)
 		}
+	}
+}
+
+func TestPluginIndexesVueSFC(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "tsconfig.json", `{"compilerOptions":{"strict":true}}`)
+	writeFile(t, root, "Widget.vue", `<template>
+  <div>{{ msg }}</div>
+</template>
+<script setup lang="ts">
+const msg = "hi"
+function greet(name: string): string { return "hi " + name }
+export const VERSION = 1
+</script>
+<style scoped>
+div { color: red; }
+</style>
+`)
+
+	p := &Plugin{}
+	res, err := p.Index(context.Background(), core.IndexRequest{Root: root, Config: map[string]string{"jobs": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Packages) != 1 {
+		t.Fatalf("packages = %d, want 1", len(res.Packages))
+	}
+	pkg := res.Packages[0]
+	want := map[string]bool{
+		"ts:tsconfig#msg": true, "ts:tsconfig#greet": true, "ts:tsconfig#VERSION": true,
+	}
+	for _, s := range pkg.Symbols {
+		delete(want, s.ID)
+		if s.File != "Widget.vue" {
+			t.Errorf("symbol %s file = %q, want Widget.vue", s.ID, s.File)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing symbols: %v", want)
+	}
+	// const msg is on line 5 of the whole SFC.
+	for _, s := range pkg.Symbols {
+		if s.ID == "ts:tsconfig#msg" && s.Line != 5 {
+			t.Errorf("msg line = %d, want 5", s.Line)
+		}
+	}
+	// files table entry for the SFC must exist.
+	found := false
+	for _, f := range pkg.Summary.Files {
+		if f == "Widget.vue" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Widget.vue missing from Summary.Files: %v", pkg.Summary.Files)
+	}
+}
+
+func TestVueScriptOffset(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "tsconfig.json", `{}`)
+	writeFile(t, root, "Multi.vue", `<template>
+  <div />
+</template>
+<script>
+const first = 1
+</script>
+<script setup lang="js">
+const second = 2
+</script>
+`)
+
+	p := &Plugin{}
+	res, err := p.Index(context.Background(), core.IndexRequest{Root: root, Config: map[string]string{"jobs": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, s := range res.Packages[0].Symbols {
+		got[s.ID] = s.Line
+	}
+	if got["ts:tsconfig#first"] != 5 {
+		t.Errorf("first line = %d, want 5", got["ts:tsconfig#first"])
+	}
+	if got["ts:tsconfig#second"] != 8 {
+		t.Errorf("second line = %d, want 8", got["ts:tsconfig#second"])
+	}
+}
+
+func TestVueNoScript(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "tsconfig.json", `{}`)
+	writeFile(t, root, "Static.vue", `<template><div>hello</div></template>
+<style>div { color: red }</style>
+`)
+
+	p := &Plugin{}
+	res, err := p.Index(context.Background(), core.IndexRequest{Root: root, Config: map[string]string{"jobs": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Packages) != 1 {
+		t.Fatalf("packages = %d, want 1", len(res.Packages))
+	}
+	pkg := res.Packages[0]
+	if len(pkg.Symbols) != 0 {
+		t.Fatalf("no-script SFC produced symbols: %v", pkg.Symbols)
+	}
+	found := false
+	for _, f := range pkg.Summary.Files {
+		if f == "Static.vue" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Static.vue missing from Summary.Files: %v", pkg.Summary.Files)
 	}
 }

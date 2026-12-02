@@ -14,6 +14,7 @@ const (
 	grammarTS grammarKind = iota
 	grammarTSX
 	grammarJS
+	grammarVue
 )
 
 func languageOf(k grammarKind) *gotreesitter.Language {
@@ -22,6 +23,8 @@ func languageOf(k grammarKind) *gotreesitter.Language {
 		return tsx.Language()
 	case grammarJS:
 		return javascript.Language()
+	case grammarVue:
+		return grammars.VueLanguage()
 	default:
 		return typescript.Language()
 	}

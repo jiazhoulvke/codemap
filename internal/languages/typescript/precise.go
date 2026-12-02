@@ -26,6 +26,12 @@ func refineReferences(root, pkgPath string, files []string, refs []core.Referenc
 
 	contents := make(map[string]string, len(files))
 	for _, f := range files {
+		// tsserver does not understand .vue (it needs Volar's virtual-file
+		// mapping). Opening those files yields useless definitions and their
+		// refs are kept as syntax candidates below.
+		if isVueFile(f) {
+			continue
+		}
 		b, err := os.ReadFile(f)
 		if err != nil {
 			continue
@@ -47,6 +53,12 @@ func refineReferences(root, pkgPath string, files []string, refs []core.Referenc
 	const maxChecked = 500
 	checked := 0
 	for i, r := range refs {
+		if isVueFile(r.File) {
+			// Keep syntax candidates for .vue without consuming the tsserver
+			// check budget; otherwise a large SFC could starve real .ts refs.
+			kept = append(kept, r)
+			continue
+		}
 		abs := filepath.ToSlash(filepath.Join(root, filepath.FromSlash(r.File)))
 		if _, ok := contents[abs]; !ok {
 			kept = append(kept, r)

@@ -124,6 +124,11 @@
       "id": "REV3",
       "title": "第三轮审查修复（语言自动识别）",
       "exit_criteria": "5 项全部修复；CI 全绿"
+    },
+    {
+      "id": "VUE",
+      "title": "Vue 单文件组件索引（P0）",
+      "exit_criteria": "script 块符号/引用可查；增量更新正确；CI 全绿"
     }
   ],
   "tasks": [
@@ -2520,6 +2525,28 @@
       },
       "plan_ref": "—",
       "files": "orchestrator.go, typescript/plugin.go, core/detect.go+registry.go+detect_test.go, lsp/config.go"
+    },
+    {
+      "id": "VUE-01",
+      "phase": "VUE",
+      "title": "索引 .vue 的 script 块",
+      "status": "done",
+      "depends_on": [],
+      "description": "用 gotreesitter 内置 VueLanguage 定位 script 块字节范围，按 lang 属性选 TS/JS grammar 解析；符号与引用位置换算为整文件坐标；多块同名按现有规则去重；无 script 块只记 files。增量层 isJSOrTS 加 .vue、测试文件后缀同步；precise 阶段隔离 .vue 保护预算。",
+      "acceptance_criteria": [
+        "符号可搜索/跳转",
+        "位置为整文件坐标",
+        "增量更新生效",
+        "无 script 文件被跟踪",
+        "precise 预算不受影响"
+      ],
+      "result": {
+        "date": "2026-12-02",
+        "summary": "完成；端到端实测 Widget.vue 符号行号正确、增量更新可查",
+        "evidence": "TestPluginIndexesVueSFC / TestVueScriptOffset / TestVueNoScript / TestDetectorVueFiles 通过；CI 全绿"
+      },
+      "plan_ref": "C:/Users/gientech/.codebuddy/plans/stellar-forging-einstein-XiJRnFo3.md",
+      "files": "typescript/{vue.go,plugin.go,refs.go,symbols.go,filter.go,grammar.go,precise.go}, incremental/{packages.go,detector.go}, tests"
     }
   ]
 }

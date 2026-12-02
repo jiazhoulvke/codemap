@@ -11,9 +11,12 @@ import (
 // extractReferences builds syntax-level candidate edges. Every identifier
 // occurrence becomes a use reference to the symbol with the same name in the
 // same package; a later semantic pass (tsserver) corrects false positives.
-// ranges maps symbol ID to its [start,end] byte span in this file.
-func extractReferences(pkg, file string, src []byte, tree *gotreesitter.Tree, lang *gotreesitter.Language, symbols []core.Symbol, ranges map[string][2]uint32) []core.Reference {
-	starts := lineStarts(src)
+// ranges maps symbol ID to its [start,end] byte span within src. fullStarts
+// is the line-start table of the whole file and offset is src's start byte in
+// that file; for plain source files offset=0 and fullStarts=lineStarts(src).
+// They let a .vue script block report positions relative to the whole SFC.
+func extractReferences(pkg, file string, src []byte, tree *gotreesitter.Tree, lang *gotreesitter.Language, symbols []core.Symbol, ranges map[string][2]uint32, fullStarts []int, offset uint32) []core.Reference {
+	starts := fullStarts
 	q, err := gotreesitter.NewQuery(`(identifier) @id`, lang)
 	if err != nil {
 		return nil
@@ -45,7 +48,7 @@ func extractReferences(pkg, file string, src []byte, tree *gotreesitter.Tree, la
 			if from == toID && ranges[toID][0] <= off && off < ranges[toID][1] {
 				continue // the declaration's own name
 			}
-			line, col := positionFromBytes(starts, off)
+			line, col := positionFromBytes(starts, offset+off)
 			key := from + "|" + toID + "|" + file + "|" + strconv.Itoa(line) + ":" + strconv.Itoa(col)
 			if seen[key] {
 				continue

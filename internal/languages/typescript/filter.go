@@ -6,7 +6,7 @@ import (
 )
 
 // codeExtensions are the source extensions this plugin indexes.
-var codeExtensions = []string{".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"}
+var codeExtensions = []string{".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue"}
 
 // isCodeFile reports whether a path is a source file (not a declaration
 // file or a generated/test artifact) that should be indexed.
@@ -31,7 +31,8 @@ func isCodeFile(path string) bool {
 	// Test specs are excluded, consistent with Go's _test.go exclusion.
 	if strings.HasSuffix(base, ".test.ts") || strings.HasSuffix(base, ".test.tsx") ||
 		strings.HasSuffix(base, ".spec.ts") || strings.HasSuffix(base, ".spec.tsx") ||
-		strings.HasSuffix(base, ".test.js") || strings.HasSuffix(base, ".spec.js") {
+		strings.HasSuffix(base, ".test.js") || strings.HasSuffix(base, ".spec.js") ||
+		strings.HasSuffix(base, ".test.vue") || strings.HasSuffix(base, ".spec.vue") {
 		return false
 	}
 	// Generated/build output and dependency trees.
@@ -44,9 +45,17 @@ func isCodeFile(path string) bool {
 	return true
 }
 
+// isVueFile reports whether path is a .vue single-file component.
+func isVueFile(path string) bool {
+	return strings.EqualFold(filepath.Ext(path), ".vue")
+}
+
 // languageFor picks the gotreesitter grammar for a source file.
 func languageFor(path string) grammarKind {
 	ext := strings.ToLower(filepath.Ext(path))
+	if ext == ".vue" {
+		return grammarVue
+	}
 	if ext == ".tsx" {
 		return grammarTSX
 	}

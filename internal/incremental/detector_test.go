@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	_ "github.com/jiazhoulvke/codemap/internal/languages/typescript"
 	"github.com/jiazhoulvke/codemap/internal/storage"
 )
 
@@ -343,5 +344,36 @@ func TestDetectorSkipsTestAndBuildTaggedFiles(t *testing.T) {
 	}
 	if len(changes) != 0 {
 		t.Fatalf("expected no changes, got %+v", changes)
+	}
+}
+
+func TestDetectorVueFiles(t *testing.T) {
+	db, dir := newTestTree(t)
+	defer db.Close()
+
+	// A new .vue file must be reported; a .spec.vue file must be ignored.
+	write := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("widget.vue", `<template><div/></template>`)
+	write("widget.spec.vue", `<template><div/></template>`)
+
+	changes, err := New(dir, db).Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, ok := changeKind(changes, "widget.vue")
+	if !ok || kind != "new" {
+		t.Fatalf("widget.vue change = (%q,%t), want (new,true)", kind, ok)
+	}
+	if _, ok := changeKind(changes, "widget.spec.vue"); ok {
+		t.Fatal(".spec.vue must be excluded from incremental detection")
 	}
 }
