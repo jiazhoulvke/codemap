@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	_ "github.com/jiazhoulvke/codemap/internal/languages/php"
 	_ "github.com/jiazhoulvke/codemap/internal/languages/typescript"
 	"github.com/jiazhoulvke/codemap/internal/storage"
 )
@@ -375,5 +376,42 @@ func TestDetectorVueFiles(t *testing.T) {
 	}
 	if _, ok := changeKind(changes, "widget.spec.vue"); ok {
 		t.Fatal(".spec.vue must be excluded from incremental detection")
+	}
+}
+
+func TestDetectorPHPFiles(t *testing.T) {
+	db, dir := newTestTree(t)
+	defer db.Close()
+	// Seed the manifest hash so composer.json changes are compared, not skipped.
+	if err := os.WriteFile(filepath.Join(dir, "composer.json"), []byte(`{"name":"a"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.SetMeta(db, "manifest_composer.json", hashBytes([]byte(`{"name":"a"}`))); err != nil {
+		t.Fatal(err)
+	}
+	full := filepath.Join(dir, filepath.FromSlash("src/foo.php"))
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(`<?php function f(){}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := New(dir, db).Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kind, ok := changeKind(changes, "src/foo.php"); !ok || kind != "new" {
+		t.Fatalf("php change = (%q,%t), want (new,true)", kind, ok)
+	}
+	// A composer.json edit must surface as a manifest change (full rebuild).
+	if err := os.WriteFile(filepath.Join(dir, "composer.json"), []byte(`{"name":"b"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changes, err = New(dir, db).Scan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !IsManifestChange(changes) {
+		t.Fatalf("composer.json change not detected: %v", changes)
 	}
 }

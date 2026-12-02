@@ -55,3 +55,11 @@
 - 仅索引 `<script>` / `<script setup>` 块内的符号与引用；`<template>` 插值、指令表达式中的引用暂不解析。
 - `--precise` 不对 `.vue` 生效：tsserver 不认识 `.vue`，需要 Volar 的虚拟文件位置映射；`.vue` 的引用保留语法层候选边。
 - 无 `<script>` 块的 `.vue` 文件会被跟踪（进入 files 表），但不产生符号。
+
+### PHP 插件（实验性）
+
+- 符号与候选引用基于语法层解析，不做类型推断；`--precise`（tsserver）仅对 TypeScript 生效，对 PHP 无影响。
+- `impls` 只返回显式声明了对应方法的类型，不建模 `extends`/`implements` 继承，无法回答"某接口的所有实现类"。
+- 魔术方法（`__call`/`__get`）、变量函数名、反射、`call_user_func` 等动态调用静态分析不可见。
+- 每个 `composer.json` 为一个逻辑包；没有 `composer.json` 的脚本目录需显式 `--language php`，不自动识别。
+- 同时有 `composer.json` 与 JS/TS 清单的项目默认按 TypeScript 识别；索引 PHP 需显式 `--language php` 并单独建库。

@@ -95,3 +95,22 @@ func TestVueFileDetectionAndPackageMapping(t *testing.T) {
 		t.Fatalf("tsconfigPackage(.vue) = %q, want tsconfig", got)
 	}
 }
+
+func TestPHPDetectionAndPackageMapping(t *testing.T) {
+	if !isPHP("src/Foo.php") || !isPHP("index.phtml") {
+		t.Fatal("PHP extensions must be classified as PHP sources")
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "composer.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := composerPackage(dir, "src/Foo.php"); got != "composer" {
+		t.Fatalf("composerPackage = %q, want composer", got)
+	}
+	if IsManifestChange([]Change{{Path: "composer.json", Kind: "modified"}}) != true {
+		t.Fatal("composer.json must be a manifest change")
+	}
+}

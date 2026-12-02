@@ -139,6 +139,11 @@
       "id": "PHPPLAN",
       "title": "PHP 支持评估与 LSP 语言一致性修复",
       "exit_criteria": "评估文档落库；auto-update 与 monitor 语言来源一致；CI 全绿"
+    },
+    {
+      "id": "PHP",
+      "title": "PHP 语言插件（P0）",
+      "exit_criteria": "符号/引用可查；增量与自动识别正确；CI 全绿"
     }
   ],
   "tasks": [
@@ -2619,6 +2624,28 @@
       },
       "plan_ref": "docs/PHP_PLAN.md §2.4",
       "files": "internal/lsp/autoupdate.go, config_test.go"
+    },
+    {
+      "id": "PHP-01",
+      "phase": "PHP",
+      "title": "PHP 插件 P0 实现",
+      "status": "done",
+      "depends_on": [],
+      "description": "按 docs/PHP_PLAN.md 实现：gotreesitter PHP grammar + 自定义 DeclarationRule；method container 由 AST Parent 上溯补全、const/namespace 用 query 补全；四种精准调用 query 建候选引用；composer.json 项目发现与 LooksLike（混合清单让位 TS）；注册链路、增量映射、manifest 全量重建、monitor relevant 从插件注册表明细收集扩展名；符号/方法集去重、ExportHash 摘要。",
+      "acceptance_criteria": [
+        "符号可搜索跳转",
+        "增量更新生效",
+        "自动识别正确",
+        "混合清单优先 TS",
+        "CI 全绿"
+      ],
+      "result": {
+        "date": "2026-12-02",
+        "summary": "完成；端到端实测 composer 项目符号含 UserService.greet/VERSION/$name，混合清单识别为 typescript",
+        "evidence": "TestPluginIndexesPHPProject / TestPHPDetectionAndPackageMapping / TestRelevantAcceptsPluginExtensions / TestLoadConfigMixedManifestsPrefersTypeScript 通过；CI 全绿"
+      },
+      "plan_ref": "docs/PHP_PLAN.md",
+      "files": "internal/languages/php/*, incremental/{packages.go,detector.go}, monitor/monitor.go, cmd/*/main.go, docs"
     }
   ]
 }

@@ -9,6 +9,8 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 	"github.com/jiazhoulvke/codemap/internal/config"
+	_ "github.com/jiazhoulvke/codemap/internal/languages/php"
+	_ "github.com/jiazhoulvke/codemap/internal/languages/typescript"
 )
 
 // fakeWatcher is an in-memory watcher used to drive Run deterministically.
@@ -182,3 +184,23 @@ func TestMonitorNonCodeEventsIgnored(t *testing.T) {
 
 // Ensure the interface assertion stays honest.
 var _ watcher = (*fakeWatcher)(nil)
+
+func TestRelevantAcceptsPluginExtensions(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"main.go", true},
+		{"go.mod", true},
+		{"composer.json", true},
+		{"composer.lock", true},
+		{"src/Foo.php", true},
+		{"src/App.vue", true},
+		{"README.md", false},
+		{"vendor/pkg/Foo.php", false},
+	} {
+		if got := relevant(tc.path); got != tc.want {
+			t.Errorf("relevant(%q) = %t, want %t", tc.path, got, tc.want)
+		}
+	}
+}
