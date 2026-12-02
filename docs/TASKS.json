@@ -119,6 +119,11 @@
       "id": "AUTODETECT",
       "title": "语言自动识别",
       "exit_criteria": "无 --language 时按特征文件识别；CLI/LSP 均生效"
+    },
+    {
+      "id": "REV3",
+      "title": "第三轮审查修复（语言自动识别）",
+      "exit_criteria": "5 项全部修复；CI 全绿"
     }
   ],
   "tasks": [
@@ -2493,6 +2498,28 @@
       },
       "plan_ref": "—",
       "files": "core/detect.go, plugins, analyze, lsp"
+    },
+    {
+      "id": "REV3-01",
+      "phase": "REV3",
+      "title": "审查修复：cfg复制/有界检测/注册表推导/测试清理/日志",
+      "status": "done",
+      "depends_on": [],
+      "description": "RunIndex 使用 cfg 副本避免就地修改调用方；TS LooksLike 有界早停（SkipAll）避免大仓库全树遍历；core.DetectLanguage 从注册表推导 Detector 插件（go 优先）；detect_test 注册假插件后清理；LSP 检测单点化并输出语言/root 日志。",
+      "acceptance_criteria": [
+        "cfg 不被修改",
+        "检测有界",
+        "新插件自动识别",
+        "测试无污染",
+        "检测可追溯"
+      ],
+      "result": {
+        "date": "2026-12-01",
+        "summary": "完成",
+        "evidence": "TestApplyInitializeRedetectsLanguage / TestDetectLanguageOrder 通过；CI 全绿"
+      },
+      "plan_ref": "—",
+      "files": "orchestrator.go, typescript/plugin.go, core/detect.go+registry.go+detect_test.go, lsp/config.go"
     }
   ]
 }

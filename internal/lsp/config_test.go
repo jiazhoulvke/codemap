@@ -1,8 +1,10 @@
 package lsp
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -93,5 +95,52 @@ func TestLoadConfigAutoDetectLanguage(t *testing.T) {
 	}
 	if cfg.Language != "typescript" {
 		t.Fatalf("auto-detected language = %q, want typescript", cfg.Language)
+	}
+}
+
+func TestApplyInitializeRedetectsLanguage(t *testing.T) {
+	orig := configLogf
+	defer func() { configLogf = orig }()
+	var logs []string
+	configLogf = func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	}
+
+	t.Setenv("CODEMAP_LANGUAGE", "")
+	t.Setenv("CODEMAP_PLUGIN", "")
+	goRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(goRoot, "go.mod"), []byte("module x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old, _ := os.Getwd()
+	if err := os.Chdir(goRoot); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chdir(old)
+	cfg, err := LoadConfig(newFlagSet(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Language != "go" {
+		t.Fatalf("initial language = %q, want go", cfg.Language)
+	}
+
+	// No explicit --root: the editor's rootUri is authoritative and wins.
+	tsRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tsRoot, "package.json"), []byte(`{"name":"x"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg.ApplyInitialize("file://"+filepath.ToSlash(tsRoot), nil, false, false)
+	if cfg.Language != "typescript" {
+		t.Fatalf("language after initialize = %q, want typescript", cfg.Language)
+	}
+	found := false
+	for _, l := range logs {
+		if strings.Contains(l, "typescript") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected detection log, got %v", logs)
 	}
 }

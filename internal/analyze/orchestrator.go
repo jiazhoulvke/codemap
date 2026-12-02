@@ -45,6 +45,12 @@ func writeConfigMeta(db *sql.DB, values map[string]string) error {
 
 // RunIndex performs a full or incremental index depending on the stored state.
 func RunIndex(ctx context.Context, cfg *config.Config) error {
+	// Work on a copy so auto-detection never mutates the caller's config:
+	// a long-lived caller may reuse the same pointer across runs, and
+	// re-detection on later runs must not silently change the language that
+	// writeConfigMeta records for this run.
+	runCfg := *cfg
+	cfg = &runCfg
 	// Infer the language from the workspace when the user did not choose one.
 	if !cfg.LanguageExplicit {
 		if detected := core.DetectLanguage(cfg.Root); detected != "" {

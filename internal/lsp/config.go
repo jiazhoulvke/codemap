@@ -121,11 +121,7 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 		return nil, fmt.Errorf("lsp: resolve index path: %w", err)
 	}
 
-	if !languageExplicit {
-		if detected := core.DetectLanguage(absRoot); detected != "" {
-			language = detected
-		}
-	}
+	language = detectLanguageForRoot(absRoot, languageExplicit, language)
 
 	return &Config{
 		IndexPath:        filepath.ToSlash(absIndex),
@@ -140,6 +136,12 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 		Language:         language,
 		LanguageExplicit: languageExplicit,
 	}, nil
+}
+
+// configLogf mirrors early (pre-initialize) diagnostics to stderr. It is a
+// variable so tests can capture it; stdout stays reserved for JSON-RPC.
+var configLogf = func(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "codemap-lsp: "+format+"\n", args...)
 }
 
 // ApplyInitialize updates the config from the LSP initialize parameters when
@@ -165,13 +167,28 @@ func (c *Config) ApplyInitialize(rootURI string, workspaceFolders []string, expl
 	if !explicitIndex {
 		c.IndexPath = filepath.ToSlash(filepath.Join(path, ".codemap", "index.db"))
 	}
-	// The editor's rootUri is the authoritative workspace; infer the language
-	// from it unless the user explicitly chose one.
-	if !c.LanguageExplicit {
-		if detected := core.DetectLanguage(c.Root); detected != "" {
-			c.Language = detected
-		}
+	// The editor's rootUri is authoritative and may differ from --root, so it
+	// is the final place language detection runs. This deliberately overrides
+	// any detection done in LoadConfig, with a log line so the winning root
+	// and language are visible.
+	c.Language = detectLanguageForRoot(c.Root, c.LanguageExplicit, c.Language)
+}
+
+// detectLanguageForRoot infers the language from root unless the user chose
+// one explicitly, and logs the outcome so a later re-detection (e.g. from the
+// editor's rootUri) is traceable.
+func detectLanguageForRoot(root string, explicit bool, current string) string {
+	if explicit {
+		return current
 	}
+	detected := core.DetectLanguage(root)
+	if detected == "" {
+		return current
+	}
+	if detected != current {
+		configLogf("language auto-detected as %q from workspace %s (override with --language)", detected, root)
+	}
+	return detected
 }
 
 // uriToPath converts a file:// URI to a local path.

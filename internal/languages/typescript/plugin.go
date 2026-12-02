@@ -5,6 +5,7 @@ package typescript
 
 import (
 	"context"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -36,9 +37,30 @@ func (p *Plugin) LooksLike(root string) bool {
 			return true
 		}
 	}
-	// Also accept a root with source files but no manifest.
-	files, err := discoverCodeFiles(root)
-	return err == nil && len(files) > 0
+	// Also accept a root with source files but no manifest. Detection only
+	// needs a boolean, so stop at the first source file instead of walking
+	// the entire tree (which can be very large on a watched monorepo).
+	found := false
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			// Skip heavy/vendor dirs; a manifest would have caught a real
+			// project at the root already.
+			switch d.Name() {
+			case "node_modules", ".git", "dist", "build", ".next", "vendor":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if isCodeFile(path) {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 // Test seams (package-level; not safe for parallel tests).
