@@ -160,3 +160,23 @@ func TestLooksLikeTS(t *testing.T) {
 		t.Fatal("package.json should be detected as TS")
 	}
 }
+
+func TestLanguageForJSX(t *testing.T) {
+	for _, tc := range []struct {
+		file string
+		want grammarKind
+	}{
+		{"a.tsx", grammarTSX},
+		{"a.jsx", grammarJS},
+		{"a.js", grammarJS},
+		{"a.mjs", grammarJS},
+		{"a.cjs", grammarJS},
+		{"a.ts", grammarTS},
+		{"a.mts", grammarTS},
+		{"a.cts", grammarTS},
+	} {
+		if got := languageFor(tc.file); got != tc.want {
+			t.Errorf("languageFor(%q) = %v, want %v", tc.file, got, tc.want)
+		}
+	}
+}
