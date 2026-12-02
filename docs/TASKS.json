@@ -134,6 +134,11 @@
       "id": "VUEREV",
       "title": "Vue 审查修复",
       "exit_criteria": "4 项全部修复；CI 全绿"
+    },
+    {
+      "id": "PHPPLAN",
+      "title": "PHP 支持评估与 LSP 语言一致性修复",
+      "exit_criteria": "评估文档落库；auto-update 与 monitor 语言来源一致；CI 全绿"
     }
   ],
   "tasks": [
@@ -2574,6 +2579,46 @@
       },
       "plan_ref": "—",
       "files": "typescript/{vue.go,plugin.go,symbols.go,plugin_test.go}"
+    },
+    {
+      "id": "PHPPLAN-01",
+      "phase": "PHPPLAN",
+      "title": "PHP 插件可行性评估文档",
+      "status": "done",
+      "depends_on": [],
+      "description": "实测 gotreesitter PHP grammar 与 FactProgram 规则覆盖，给出已验证结论、分级实施方案、风险清单、工作量估计（P0 约 2~3.5 天），写入 docs/PHP_PLAN.md。",
+      "acceptance_criteria": [
+        "基于实测",
+        "含风险与工作量",
+        "明确不做范围"
+      ],
+      "result": {
+        "date": "2026-12-02",
+        "summary": "完成",
+        "evidence": "gotreesitter 实测探针；docs/PHP_PLAN.md"
+      },
+      "plan_ref": "docs/PHP_PLAN.md",
+      "files": "docs/PHP_PLAN.md"
+    },
+    {
+      "id": "PHPPLAN-02",
+      "phase": "PHPPLAN",
+      "title": "修复 LSP auto-update 语言来源不一致",
+      "status": "done",
+      "depends_on": [],
+      "description": "auto-update 原来从 baseconfig.Load(nil) 取 Language（默认 go），与 monitor 使用 s.cfg.Language（自动识别）不一致，导致靠特征文件识别语言的项目被 verifyConfig 拒绝更新。改为统一使用 s.cfg 的已解析配置并抽出 autoUpdateConfig 辅助函数。",
+      "acceptance_criteria": [
+        "auto-update 使用已识别语言",
+        "与 monitor 一致",
+        "显式参数优先保持"
+      ],
+      "result": {
+        "date": "2026-12-02",
+        "summary": "完成",
+        "evidence": "TestAutoUpdateConfigUsesResolvedLanguage 通过；CI 全绿"
+      },
+      "plan_ref": "docs/PHP_PLAN.md §2.4",
+      "files": "internal/lsp/autoupdate.go, config_test.go"
     }
   ]
 }
