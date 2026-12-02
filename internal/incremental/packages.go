@@ -16,7 +16,7 @@ import (
 // RecordManifests stores the hashes of go.mod/go.work in metadata so the
 // detector can notice module changes that trigger a full rebuild.
 func RecordManifests(db *sql.DB, root string) error {
-	for _, name := range []string{"go.mod", "go.work"} {
+	for _, name := range []string{"go.mod", "go.work", "composer.json", "composer.lock"} {
 		data, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {
 			continue
@@ -107,6 +107,12 @@ func AffectedPackages(root string, db *sql.DB, changes []Change) ([]string, erro
 			}
 			continue
 		}
+		if isPHP(c.Path) {
+			if pkg := composerPackage(root, c.Path); pkg != "" {
+				set[pkg] = true
+			}
+			continue
+		}
 		abs := filepath.Join(root, filepath.FromSlash(c.Path))
 		cfg := &packages.Config{Mode: packages.NeedName, Dir: root}
 		pkgs, err := packages.Load(cfg, "file="+abs)
@@ -169,10 +175,11 @@ func ConfigChanged(db *sql.DB, current map[string]string) (bool, error) {
 	return false, nil
 }
 
-// IsManifestChange reports whether go.mod or go.work changed.
+// IsManifestChange reports whether a build manifest changed.
 func IsManifestChange(changes []Change) bool {
 	for _, c := range changes {
-		if c.Path == "go.mod" || c.Path == "go.work" {
+		switch c.Path {
+		case "go.mod", "go.work", "composer.json", "composer.lock":
 			return true
 		}
 	}
@@ -209,6 +216,46 @@ func tsconfigPackage(root, rel string) string {
 				return "tsconfig"
 			}
 			return "tsconfig:" + configRel
+		}
+		if dir == root || filepath.Dir(dir) == dir {
+			break
+		}
+		dir = filepath.Dir(dir)
+	}
+	return "syntactic"
+}
+
+// isPHP reports whether a relative path is a PHP source file.
+func isPHP(rel string) bool {
+	switch strings.ToLower(filepath.Ext(rel)) {
+	case ".php", ".phtml":
+		return true
+	}
+	return false
+}
+
+// composerPackage maps a PHP source file to its logical package, matching
+// internal/languages/php.packageID exactly. Files without a composer.json map
+// to the "syntactic" fallback package. This is a mirror of php.packageID:
+// root composer.json -> "composer", nested -> "composer:<rel-dir>".
+func composerPackage(root, rel string) string {
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	dir := filepath.Dir(abs)
+	for {
+		candidate := filepath.Join(dir, "composer.json")
+		if _, err := os.Stat(candidate); err == nil {
+			configRel, err := filepath.Rel(root, candidate)
+			if err != nil {
+				return "syntactic"
+			}
+			configRel = filepath.ToSlash(configRel)
+			configRel = strings.TrimSuffix(configRel, "composer.json")
+			configRel = strings.TrimPrefix(configRel, "./")
+			configRel = strings.TrimSuffix(configRel, "/")
+			if configRel == "" || configRel == "." {
+				return "composer"
+			}
+			return "composer:" + configRel
 		}
 		if dir == root || filepath.Dir(dir) == dir {
 			break

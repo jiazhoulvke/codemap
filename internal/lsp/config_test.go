@@ -12,6 +12,7 @@ import (
 
 	// Language plugins register themselves so DetectLanguage can find them.
 	_ "github.com/jiazhoulvke/codemap/internal/languages/golang"
+	_ "github.com/jiazhoulvke/codemap/internal/languages/php"
 	_ "github.com/jiazhoulvke/codemap/internal/languages/typescript"
 )
 
@@ -165,5 +166,24 @@ func TestAutoUpdateConfigUsesResolvedLanguage(t *testing.T) {
 	}
 	if got.Root != "/repo" || got.IndexPath != "/repo/.codemap/index.db" || got.BuildTags != "integration" || got.Jobs != 7 || got.DepDepth != 4 {
 		t.Fatalf("other config fields not carried: %+v", got)
+	}
+}
+
+func TestLoadConfigMixedManifestsPrefersTypeScript(t *testing.T) {
+	t.Setenv("CODEMAP_LANGUAGE", "")
+	t.Setenv("CODEMAP_PLUGIN", "")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "composer.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(newFlagSet(t, "--root="+dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Language != "typescript" {
+		t.Fatalf("mixed manifests detected as %q, want typescript", cfg.Language)
 	}
 }

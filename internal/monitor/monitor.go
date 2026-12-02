@@ -15,6 +15,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/jiazhoulvke/codemap/internal/analyze"
 	"github.com/jiazhoulvke/codemap/internal/config"
+	"github.com/jiazhoulvke/codemap/internal/core"
 )
 
 // DefaultDebounce is the quiet period after the last file event before a
@@ -66,11 +67,30 @@ var runIndex = analyze.RunIndex
 // watcher on platforms without native recursive watching (Linux/macOS).
 func relevant(path string) bool {
 	base := filepath.Base(path)
-	if base == "go.mod" || base == "go.sum" || base == "go.work" || base == "go.work.sum" {
+	switch base {
+	case "go.mod", "go.sum", "go.work", "go.work.sum", "composer.json", "composer.lock":
 		return true
 	}
-	if !strings.HasSuffix(path, ".go") {
-		return false
+	// Accept any extension claimed by a registered language plugin (and .go
+	// even in test binaries without plugins). A hardcoded .go check would
+	// silently ignore PHP/TypeScript edits, making auto-update useless.
+	ext := strings.ToLower(filepath.Ext(path))
+	if ext != ".go" {
+		known := false
+		for _, p := range core.All() {
+			for _, e := range p.Extensions() {
+				if ext == strings.ToLower(e) {
+					known = true
+					break
+				}
+			}
+			if known {
+				break
+			}
+		}
+		if !known {
+			return false
+		}
 	}
 	// Ignore generated/ vendored trees. Check every path component so a
 	// change under any excluded directory is skipped.

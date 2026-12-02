@@ -195,7 +195,8 @@ func (d *Detector) Scan() ([]Change, error) {
 		}
 		base := filepath.Base(path)
 		rel := core.NormalizePath(d.root, path)
-		if base == "go.mod" || base == "go.work" {
+		switch base {
+		case "go.mod", "go.work", "composer.json", "composer.lock":
 			// Manifests are tracked in metadata, not in files (they are not
 			// part of CompiledGoFiles).
 			var stored string

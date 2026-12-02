@@ -1,0 +1,1 @@
+{"name":"acme/demo","autoload":{"psr-4":{"App\\":"src/"}}}
