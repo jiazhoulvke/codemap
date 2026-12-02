@@ -182,7 +182,7 @@ func IsManifestChange(changes []Change) bool {
 // isJSOrTS reports whether a relative path is a JS/TS source file.
 func isJSOrTS(rel string) bool {
 	switch strings.ToLower(filepath.Ext(rel)) {
-	case ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs":
+	case ".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue":
 		return true
 	}
 	return false

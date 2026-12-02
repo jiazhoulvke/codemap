@@ -106,6 +106,7 @@ func isNonIndexedTest(base string) bool {
 	for _, suffix := range []string{
 		".test.ts", ".test.tsx", ".spec.ts", ".spec.tsx",
 		".test.js", ".test.jsx", ".spec.js", ".spec.jsx",
+		".test.vue", ".spec.vue",
 	} {
 		if strings.HasSuffix(base, suffix) {
 			return true

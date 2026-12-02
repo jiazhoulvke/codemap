@@ -11,8 +11,11 @@ import (
 // extractSymbols converts gotreesitter declaration and signature facts into
 // language-neutral symbols. Two facts may describe the same symbol (a method
 // produces both a declaration and a signature); they are merged by ID.
-func extractSymbols(pkg string, file string, src []byte, facts gotreesitter.FactSet) ([]core.Symbol, map[string][2]uint32) {
-	starts := lineStarts(src)
+// fullStarts/offset map fact byte positions onto whole-file coordinates; for
+// plain sources pass lineStarts(src) and 0. Ranges stay relative to src so
+// reference resolution against the same tree keeps working.
+func extractSymbols(pkg string, file string, src []byte, facts gotreesitter.FactSet, fullStarts []int, offset uint32) ([]core.Symbol, map[string][2]uint32) {
+	starts := fullStarts
 	byID := make(map[string]core.Symbol)
 	ranges := make(map[string][2]uint32)
 
@@ -24,8 +27,8 @@ func extractSymbols(pkg string, file string, src []byte, facts gotreesitter.Fact
 		if r, ok := ranges[id]; !ok || end-start > r[1]-r[0] {
 			ranges[id] = [2]uint32{start, end}
 		}
-		line, col := positionFromBytes(starts, start)
-		endLine, _ := positionFromBytes(starts, end)
+		line, col := positionFromBytes(starts, offset+start)
+		endLine, _ := positionFromBytes(starts, offset+end)
 		s := core.Symbol{
 			ID:        id,
 			Name:      name,

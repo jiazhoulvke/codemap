@@ -146,18 +146,50 @@ func indexPackage(root, pkgPath string, files []string, precise bool) core.Packa
 
 	// Pass 1 collects every symbol in the package. Pass 2 resolves identifier
 	// occurrences against that complete set so cross-file references work.
-	type parsedFile struct {
-		rel    string
-		data   []byte
-		lang   *gotreesitter.Language
-		tree   *gotreesitter.Tree
-		ranges map[string][2]uint32
-		syms   []core.Symbol
+	// A parsedSegment is one parseable unit: a whole source file, or one
+	// <script> block of a .vue SFC with byte offsets into the whole file.
+	type parsedSegment struct {
+		rel        string
+		data       []byte
+		lang       *gotreesitter.Language
+		tree       *gotreesitter.Tree
+		ranges     map[string][2]uint32
+		fullStarts []int
+		offset     uint32
 	}
-	parsed := make([]parsedFile, 0, len(files))
+	parsed := make([]parsedSegment, 0, len(files))
 	for _, file := range files {
 		data, err := os.ReadFile(file)
 		if err != nil {
+			continue
+		}
+		rel := relativeTo(root, file)
+		relFiles = append(relFiles, rel)
+		if languageFor(file) == grammarVue {
+			// .vue: locate script blocks, then parse each block with the TS/JS
+			// grammar. Blocks with no script contribute only the file entry.
+			fullStarts := lineStarts(data)
+			for _, block := range vueScriptBlocks(data) {
+				seg := data[block.Start:block.End]
+				gk := grammarForVueLang(block.Lang)
+				lang := languageOf(gk)
+				parser := gotreesitter.NewParser(lang)
+				tree, err := parser.Parse(seg)
+				if err != nil || tree == nil {
+					continue
+				}
+				program, err := newFactProgram(lang, gk)
+				if err != nil {
+					tree.Release()
+					continue
+				}
+				facts := program.Extract(tree)
+				syms, ranges := extractSymbols(pkgPath, rel, seg, facts, fullStarts, block.Start)
+				symbols = append(symbols, syms...)
+				methodSets = append(methodSets, extractMethodSets(pkgPath, facts, syms)...)
+				allFacts = append(allFacts, facts)
+				parsed = append(parsed, parsedSegment{rel: rel, data: seg, lang: lang, tree: tree, ranges: ranges, fullStarts: fullStarts, offset: block.Start})
+			}
 			continue
 		}
 		gk := languageFor(file)
@@ -173,17 +205,16 @@ func indexPackage(root, pkgPath string, files []string, precise bool) core.Packa
 			continue
 		}
 		facts := program.Extract(tree)
-		rel := relativeTo(root, file)
-		syms, ranges := extractSymbols(pkgPath, rel, data, facts)
+		starts := lineStarts(data)
+		syms, ranges := extractSymbols(pkgPath, rel, data, facts, starts, 0)
 		symbols = append(symbols, syms...)
 		methodSets = append(methodSets, extractMethodSets(pkgPath, facts, syms)...)
 		allFacts = append(allFacts, facts)
-		relFiles = append(relFiles, rel)
-		parsed = append(parsed, parsedFile{rel: rel, data: data, lang: lang, tree: tree, ranges: ranges, syms: syms})
+		parsed = append(parsed, parsedSegment{rel: rel, data: data, lang: lang, tree: tree, ranges: ranges, fullStarts: starts, offset: 0})
 	}
 
 	for _, pf := range parsed {
-		refs = append(refs, extractReferences(pkgPath, pf.rel, pf.data, pf.tree, pf.lang, symbols, pf.ranges)...)
+		refs = append(refs, extractReferences(pkgPath, pf.rel, pf.data, pf.tree, pf.lang, symbols, pf.ranges, pf.fullStarts, pf.offset)...)
 		pf.tree.Release()
 	}
 	if precise && len(refs) > 0 {
