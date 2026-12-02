@@ -300,3 +300,46 @@ func TestVueNoScript(t *testing.T) {
 		t.Fatalf("Static.vue missing from Summary.Files: %v", pkg.Summary.Files)
 	}
 }
+
+func TestVueScriptBlocksAttributes(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		src       string
+		wantLen   int
+		wantLang  string
+		wantGk    grammarKind
+		wantSetup bool
+	}{
+		{"quoted lang", `<script lang="js">const a=1</script>`, 1, "js", grammarJS, false},
+		{"single quoted lang", `<script lang='js'>const a=1</script>`, 1, "js", grammarJS, false},
+		{"unquoted lang", `<script lang=js>const a=1</script>`, 1, "js", grammarJS, false},
+		{"setup after lang", `<script lang="ts" setup>const a=1</script>`, 1, "ts", grammarTS, true},
+		{"setup before lang", `<script setup lang="js">const a=1</script>`, 1, "js", grammarJS, true},
+		{"bare setup", `<script setup>const a=1</script>`, 1, "", grammarTS, true},
+		{"src no raw text", `<script src="./x.js"></script>`, 0, "", grammarTS, false},
+		{"tsx lang", `<script lang="tsx">const a=1</script>`, 1, "tsx", grammarTSX, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			blocks, ok := vueScriptBlocks([]byte(tc.src))
+			if !ok {
+				t.Fatal("vue parse failed")
+			}
+			if len(blocks) != tc.wantLen {
+				t.Fatalf("blocks = %d, want %d", len(blocks), tc.wantLen)
+			}
+			if tc.wantLen == 0 {
+				return
+			}
+			b := blocks[0]
+			if b.Lang != tc.wantLang {
+				t.Errorf("lang = %q, want %q", b.Lang, tc.wantLang)
+			}
+			if b.Setup != tc.wantSetup {
+				t.Errorf("setup = %t, want %t", b.Setup, tc.wantSetup)
+			}
+			if got := grammarForVueLang(b.Lang); got != tc.wantGk {
+				t.Errorf("grammar = %v, want %v", got, tc.wantGk)
+			}
+		})
+	}
+}

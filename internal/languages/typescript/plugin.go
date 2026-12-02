@@ -164,12 +164,18 @@ func indexPackage(root, pkgPath string, files []string, precise bool) core.Packa
 			continue
 		}
 		rel := relativeTo(root, file)
-		relFiles = append(relFiles, rel)
 		if languageFor(file) == grammarVue {
 			// .vue: locate script blocks, then parse each block with the TS/JS
-			// grammar. Blocks with no script contribute only the file entry.
+			// grammar. A file with no parseable script still contributes a file
+			// entry so incremental detection tracks it.
 			fullStarts := lineStarts(data)
-			for _, block := range vueScriptBlocks(data) {
+			blocks, ok := vueScriptBlocks(data)
+			if ok {
+				// Track the file even with no script block, so incremental
+				// detection neither misses edits nor re-reports it as new.
+				relFiles = append(relFiles, rel)
+			}
+			for _, block := range blocks {
 				seg := data[block.Start:block.End]
 				gk := grammarForVueLang(block.Lang)
 				lang := languageOf(gk)
@@ -184,7 +190,7 @@ func indexPackage(root, pkgPath string, files []string, precise bool) core.Packa
 					continue
 				}
 				facts := program.Extract(tree)
-				syms, ranges := extractSymbols(pkgPath, rel, seg, facts, fullStarts, block.Start)
+				syms, ranges := extractSymbols(pkgPath, rel, facts, fullStarts, block.Start)
 				symbols = append(symbols, syms...)
 				methodSets = append(methodSets, extractMethodSets(pkgPath, facts, syms)...)
 				allFacts = append(allFacts, facts)
@@ -206,10 +212,11 @@ func indexPackage(root, pkgPath string, files []string, precise bool) core.Packa
 		}
 		facts := program.Extract(tree)
 		starts := lineStarts(data)
-		syms, ranges := extractSymbols(pkgPath, rel, data, facts, starts, 0)
+		syms, ranges := extractSymbols(pkgPath, rel, facts, starts, 0)
 		symbols = append(symbols, syms...)
 		methodSets = append(methodSets, extractMethodSets(pkgPath, facts, syms)...)
 		allFacts = append(allFacts, facts)
+		relFiles = append(relFiles, rel)
 		parsed = append(parsed, parsedSegment{rel: rel, data: data, lang: lang, tree: tree, ranges: ranges, fullStarts: starts, offset: 0})
 	}
 

@@ -12,9 +12,9 @@ import (
 // language-neutral symbols. Two facts may describe the same symbol (a method
 // produces both a declaration and a signature); they are merged by ID.
 // fullStarts/offset map fact byte positions onto whole-file coordinates; for
-// plain sources pass lineStarts(src) and 0. Ranges stay relative to src so
-// reference resolution against the same tree keeps working.
-func extractSymbols(pkg string, file string, src []byte, facts gotreesitter.FactSet, fullStarts []int, offset uint32) ([]core.Symbol, map[string][2]uint32) {
+// plain sources pass lineStarts(source) and 0. Ranges stay relative to the
+// parsed source so reference resolution against the same tree keeps working.
+func extractSymbols(pkg string, file string, facts gotreesitter.FactSet, fullStarts []int, offset uint32) ([]core.Symbol, map[string][2]uint32) {
 	starts := fullStarts
 	byID := make(map[string]core.Symbol)
 	ranges := make(map[string][2]uint32)
