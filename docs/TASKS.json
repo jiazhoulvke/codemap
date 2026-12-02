@@ -144,6 +144,11 @@
       "id": "PHP",
       "title": "PHP 语言插件（P0）",
       "exit_criteria": "符号/引用可查；增量与自动识别正确；CI 全绿"
+    },
+    {
+      "id": "PHPREV",
+      "title": "PHP 插件审查修复",
+      "exit_criteria": "4 项全部修复；CI 全绿"
     }
   ],
   "tasks": [
@@ -2646,6 +2651,27 @@
       },
       "plan_ref": "docs/PHP_PLAN.md",
       "files": "internal/languages/php/*, incremental/{packages.go,detector.go}, monitor/monitor.go, cmd/*/main.go, docs"
+    },
+    {
+      "id": "PHPREV-01",
+      "phase": "PHPREV",
+      "title": "审查修复：常量容器/ExportHash/方法解析/重复解析",
+      "status": "done",
+      "depends_on": [],
+      "description": "类常量复用 Parent 上溯补 container（ID 含 C.）；ExportHash 改为基于最终符号 ID/Kind/常量签名，常量值变更触发 importer 重建；同名方法优先具体类而非接口；extractSymbols 接受已解析 tree，避免每文件二次解析。",
+      "acceptance_criteria": [
+        "常量 ID 含容器",
+        "常量值变更改变 hash",
+        "调用解析到具体类",
+        "单文件单解析"
+      ],
+      "result": {
+        "date": "2026-12-02",
+        "summary": "完成",
+        "evidence": "TestExportHashIncludesQueryRecoveredSymbols 通过；TestPluginIndexesPHPProject 断言具体类方法；CI 全绿"
+      },
+      "plan_ref": "—",
+      "files": "php/{symbols.go,summary.go,refs.go,plugin.go,plugin_test.go}"
     }
   ]
 }

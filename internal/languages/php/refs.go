@@ -3,6 +3,7 @@ package php
 import (
 	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/jiazhoulvke/codemap/internal/core"
 	gotreesitter "github.com/odvcencio/gotreesitter"
@@ -19,10 +20,16 @@ var callQueries = []string{
 }
 
 // extractReferences builds syntax-level candidate edges from call sites.
-func extractReferences(pkg, file string, src []byte, tree *gotreesitter.Tree, lang *gotreesitter.Language, symbols []core.Symbol, ranges map[string]symbolRange, starts []int) []core.Reference {
+func extractReferences(pkg, file string, src []byte, tree *gotreesitter.Tree, lang *gotreesitter.Language, symbols []core.Symbol, ranges map[string]symbolRange, starts []int, interfaces map[string]bool) []core.Reference {
+	// Prefer concrete class/trait members over interface members when two
+	// symbols share a name: $obj->greet() should land on the implementation,
+	// not on the interface signature.
 	nameToID := make(map[string]string, len(symbols))
 	for _, s := range symbols {
-		if _, ok := nameToID[s.Name]; !ok {
+		old, exists := nameToID[s.Name]
+		newIsInterface := interfaces[containerOf(s.ID)]
+		oldIsInterface := exists && interfaces[containerOf(old)]
+		if !exists || (oldIsInterface && !newIsInterface) {
 			nameToID[s.Name] = s.ID
 		}
 	}
@@ -105,4 +112,43 @@ func enclosingSymbol(symbols []core.Symbol, ranges map[string]symbolRange, off u
 		}
 	}
 	return best
+}
+
+// interfaceNames returns the set of interface/trait declaration names in the
+// file. Members of these types are deprioritized during name resolution.
+func interfaceNames(tree *gotreesitter.Tree, lang *gotreesitter.Language, src []byte) map[string]bool {
+	out := make(map[string]bool)
+	for _, pattern := range []string{
+		"(interface_declaration (name) @n)",
+		"(trait_declaration (name) @n)",
+	} {
+		q, err := gotreesitter.NewQuery(pattern, lang)
+		if err != nil {
+			continue
+		}
+		cursor := q.Exec(tree.RootNode(), lang, src)
+		for {
+			match, ok := cursor.NextMatch()
+			if !ok {
+				break
+			}
+			out[string(match.Captures[0].Node.Text(src))] = true
+		}
+	}
+	return out
+}
+
+// containerOf extracts the type name from a symbol ID of the form
+// php:<pkg>#<Container>.<Name>, or "" for a top-level symbol.
+func containerOf(id string) string {
+	hash := strings.LastIndex(id, "#")
+	if hash < 0 {
+		return ""
+	}
+	tail := id[hash+1:]
+	dot := strings.LastIndex(tail, ".")
+	if dot < 0 {
+		return ""
+	}
+	return tail[:dot]
 }
