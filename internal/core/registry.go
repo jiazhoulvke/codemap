@@ -30,6 +30,15 @@ func Register(p LanguagePlugin) error {
 	return nil
 }
 
+// unregisterForTest removes a plugin from the registry. It exists solely so
+// core tests can register test doubles without polluting other tests that
+// inspect the global registry.
+func unregisterForTest(name string) {
+	registryMu.Lock()
+	defer registryMu.Unlock()
+	delete(registry, name)
+}
+
 // Get returns the plugin with the given name.
 func Get(name string) (LanguagePlugin, bool) {
 	registryMu.RLock()
