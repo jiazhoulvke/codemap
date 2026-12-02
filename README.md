@@ -87,7 +87,7 @@ codemap refs New --pkg=internal/dao
 codemap callers New --id=go:example.com/p#Type.New
 ```
 
-所有查询命令都支持 `--json`，便于脚本调用。`--fuzzy` 与 `--regex` 互斥。
+所有查询命令都支持 `--json`，便于脚本调用。
 
 ### 其他
 
@@ -111,21 +111,46 @@ codemap export-scip index.scip    # 导出 SCIP 格式
 | `codemap maintenance` | 维护索引 |
 | `codemap export-scip [output]` | 导出 SCIP |
 
-常用参数：
+### 通用参数
 
-| 参数 | 适用命令 | 说明 |
-|---|---|---|
-| `--index-path` | 全部 | 数据库路径，默认 `<项目>/.codemap/index.db` |
-| `--root` | 全部 | 工作区根目录，默认当前目录 |
-| `--full` | index | 强制全量重建 |
-| `--language` | index | 强制指定语言（`go`/`typescript`）；默认自动识别 |
-| `--no-index-deps` | index | 不索引依赖；前端项目建议开启 |
-| `--dep-depth` | index | 依赖索引的最大层数，默认 10 |
-| `--precise` | index | TypeScript 项目提高引用准确度 |
-| `--build-tags` | index | Go build tags，逗号分隔 |
-| `--jobs` | index | 并行度，`0` 为自动 |
-| `--debounce` | monitor | 变更防抖时间，默认 3 秒 |
-| `--json` | 查询命令 | 结构化输出 |
+| 参数 | 作用 | 支持的值 | 默认值 |
+|---|---|---|---|
+| `--index-path` | 指定索引数据库路径 | 文件路径 | `<root>/.codemap/index.db` |
+| `--root` | 指定工作区根目录 | 目录路径 | `.`（当前目录） |
+| `--language` | 指定索引语言；不指定时自动识别 | `go`、`typescript` | 自动识别 |
+| `--json` | 以 JSON 输出结果 | 开关（无需值） | 关闭 |
+
+### 索引参数（`codemap index`）
+
+| 参数 | 作用 | 支持的值 | 默认值 |
+|---|---|---|---|
+| `--full` | 强制全量重建，忽略增量状态 | 开关 | 关闭（增量） |
+| `--no-index-deps` | 只索引项目自身代码，不索引依赖 | 开关 | 关闭（索引依赖） |
+| `--index-deps` | `--no-index-deps` 的反向开关 | 布尔值 `true`/`false` | `true` |
+| `--dep-depth` | 依赖索引的最大 import 层数 | 整数；`0` 表示只索引工作区包 | `10` |
+| `--precise` | TypeScript 项目用 tsserver 提高引用准确度 | 开关 | 关闭 |
+| `--build-tags` | 指定 Go build tags | 逗号分隔的标签 | 空 |
+| `--jobs` | 并行抽取的 worker 数 | 整数；`0` 为自动 | `0` |
+
+### 查询参数（`codemap search` / `refs` / `callers` / `impls`）
+
+| 参数 | 作用 | 支持的值 | 默认值 |
+|---|---|---|---|
+| `--fuzzy` | 模糊搜索（fzf 风格打分） | 开关 | 关闭 |
+| `--regex` | 正则搜索（Go RE2 语法） | 开关 | 关闭 |
+| `--case-sensitive` | 区分大小写 | 开关 | 关闭 |
+| `--kind` | 按符号种类过滤 | `function`、`method`、`type`、`interface`、`struct`、`field`、`variable`、`constant` | 不过滤 |
+| `--limit` | 限制结果条数 | 正整数 | `100` |
+| `--id` / `--pkg` | 用完整符号 ID 或包名收窄查询目标 | 符号 ID / 包名 | 无 |
+| `--out` | `refs` 专用：查询该符号发出的引用而非引用它的位置 | 开关 | 关闭 |
+
+`--fuzzy` 与 `--regex` 互斥。
+
+### 监听参数（`codemap monitor`）
+
+| 参数 | 作用 | 支持的值 | 默认值 |
+|---|---|---|---|
+| `--debounce` | 代码变更后的静默期，期内变更合并为一次更新 | Go duration（如 `5s`、`1m`） | `3s` |
 
 完整帮助：`codemap <command> --help`。
 
