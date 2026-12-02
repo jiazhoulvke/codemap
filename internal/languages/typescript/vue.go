@@ -1,6 +1,8 @@
 package typescript
 
 import (
+	"strings"
+
 	gotreesitter "github.com/odvcencio/gotreesitter"
 	"github.com/odvcencio/gotreesitter/grammars"
 )
@@ -19,26 +21,28 @@ type vueScriptBlock struct {
 // grammar. The grammar exposes script contents as raw_text (it does not parse
 // the JS/TS inside), so this gives us exact byte ranges to feed to the TS/JS
 // grammar. A file with no <script> returns an empty slice.
-func vueScriptBlocks(src []byte) []vueScriptBlock {
+func vueScriptBlocks(src []byte) ([]vueScriptBlock, bool) {
 	lang := grammars.VueLanguage()
 	parser := gotreesitter.NewParser(lang)
 	tree, err := parser.Parse(src)
 	if err != nil || tree == nil {
-		return nil
+		return nil, false
 	}
 	defer tree.Release()
 
 	scripts, err := gotreesitter.NewQuery("(script_element) @script", lang)
 	if err != nil {
-		return nil
+		return nil, false
 	}
-	attrs, err := gotreesitter.NewQuery(`(attribute (attribute_name) @attr (quoted_attribute_value (attribute_value) @val))`, lang)
+	// (attribute) matches bare attributes too (e.g. `setup`), which a query
+	// requiring a quoted value would silently drop.
+	attrs, err := gotreesitter.NewQuery("(attribute) @attr", lang)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	code, err := gotreesitter.NewQuery("(script_element (raw_text) @code)", lang)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 
 	cursor := scripts.Exec(tree.RootNode(), lang, src)
@@ -60,15 +64,20 @@ func vueScriptBlocks(src []byte) []vueScriptBlock {
 				break
 			}
 			for _, cap := range am.Captures {
-				if cap.Name == "attr" && string(cap.Node.Text(src)) == "lang" {
-					// The value is the next capture in this match.
-					for _, vcap := range am.Captures {
-						if vcap.Name == "val" {
-							block.Lang = string(vcap.Node.Text(src))
-						}
-					}
-				} else if cap.Name == "attr" && string(cap.Node.Text(src)) == "setup" {
+				if cap.Name != "attr" {
+					continue
+				}
+				text := string(cap.Node.Text(src))
+				switch {
+				case text == "setup" || strings.HasPrefix(text, "setup="):
 					block.Setup = true
+				case text == "lang" || strings.HasPrefix(text, "lang="):
+					// Handle both quoted and unquoted values.
+					value := strings.TrimPrefix(text, "lang=")
+					value = strings.Trim(value, `"'`)
+					if value != "" {
+						block.Lang = value
+					}
 				}
 			}
 		}
@@ -88,7 +97,7 @@ func vueScriptBlocks(src []byte) []vueScriptBlock {
 			}
 		}
 	}
-	return blocks
+	return blocks, true
 }
 
 // grammarForVueLang maps a script lang attribute to the grammar used to parse

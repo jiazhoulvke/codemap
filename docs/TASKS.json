@@ -129,6 +129,11 @@
       "id": "VUE",
       "title": "Vue 单文件组件索引（P0）",
       "exit_criteria": "script 块符号/引用可查；增量更新正确；CI 全绿"
+    },
+    {
+      "id": "VUEREV",
+      "title": "Vue 审查修复",
+      "exit_criteria": "4 项全部修复；CI 全绿"
     }
   ],
   "tasks": [
@@ -2547,6 +2552,28 @@
       },
       "plan_ref": "C:/Users/gientech/.codebuddy/plans/stellar-forging-einstein-XiJRnFo3.md",
       "files": "typescript/{vue.go,plugin.go,refs.go,symbols.go,filter.go,grammar.go,precise.go}, incremental/{packages.go,detector.go}, tests"
+    },
+    {
+      "id": "VUEREV-01",
+      "phase": "VUEREV",
+      "title": "审查修复：属性形式/relFiles时机/死参数/边界测试",
+      "status": "done",
+      "depends_on": [],
+      "description": "vue 属性查询改为 (attribute) @attr 覆盖未加引号 lang 与裸 setup；relFiles 仅在解析成功后记录（vue 按 vue 解析成功判断）；删除 extractSymbols 未使用的 src 参数；新增表驱动测试覆盖引号/未引号 lang、setup 顺序、src 无 raw_text、tsx。",
+      "acceptance_criteria": [
+        "lang=js 用 JS grammar",
+        "setup 可识别",
+        "失败文件不被误记",
+        "无死参数",
+        "边界全测"
+      ],
+      "result": {
+        "date": "2026-12-02",
+        "summary": "完成",
+        "evidence": "TestVueScriptBlocksAttributes 通过；端到端 lang=js 能索引；CI 全绿"
+      },
+      "plan_ref": "—",
+      "files": "typescript/{vue.go,plugin.go,symbols.go,plugin_test.go}"
     }
   ]
 }
