@@ -47,7 +47,7 @@ func isCodeFile(path string) bool {
 // languageFor picks the gotreesitter grammar for a source file.
 func languageFor(path string) grammarKind {
 	ext := strings.ToLower(filepath.Ext(path))
-	if ext == ".tsx" || ext == ".jsx" {
+	if ext == ".tsx" {
 		return grammarTSX
 	}
 	if ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs" {
