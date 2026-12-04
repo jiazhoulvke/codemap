@@ -6,7 +6,7 @@ codemap 目前支持 Go、TypeScript/JavaScript（含 `.vue`）与 PHP。本文�
 
 ### 1.1 grammar 与规则可用性（比 PHP 省事）
 
-- gotreesitter v0.58.0 自带 Python grammar：独立子包 `grammars/python.Language()`（`python/python.go:21-22`，`init()` 注册 external scanner + blob）与 `grammars.PythonLanguage()` blob 入口。**推荐子包**（blob 入口在 `grammar_subset` 构建标签下注册，普通构建可能不存在）。
+- gotreesitter v0.58.0 自带 Python grammar：独立子包 `grammars/python.Language()`（`python/python.go:21-22`，`init()` 注册 external scanner + blob）与 `grammars.PythonLanguage()` blob 入口（`embedded_grammars_gen.go:773`，**无构建标签，普通构建即可用**）。两者都可用，**推荐子包只是与 PHP 插件写法一致**（`php/grammar.go:5`）；注意子包自身有 `//go:build !grammar_subset || grammar_subset_python` 标签，若启用 `grammar_subset` 且非 `grammar_subset_python` 时子包不可用，此时应改用 blob 入口。
 - 与 PHP 不同，**grammar 自带声明/签名/调用规则**：`grammars.DeclarationRules(entry)`、`grammars.SignatureRules(entry)`、`grammars.CallArgumentRules(entry)` 均有 python 条目（`fact_declarations.go:13-14,113,159`）。无需像 PHP 那样自定义 `DeclarationRule`。
 
 ### 1.2 顶层函数必须启用 FactSignatures（关键差异）
@@ -17,6 +17,7 @@ codemap 目前支持 Go、TypeScript/JavaScript（含 `.vue`）与 PHP。本文�
   - **block 内** `function_definition` → Kind `method`（带 `ContainerPath`）
   - **没有 module 级 `function_definition` 规则**。
 - `pythonSignatureRules()`（`fact_python.go:63-78`）：`row("function", nil, false)` 覆盖**顶层函数**；另有两条 `row("method", ..., true)` 覆盖 block/装饰器内方法。
+- **关键机制：first-match-wins**。`Ancestors:nil` 的 `row("function")` 事实上匹配任意 `function_definition`（`MatchesAncestors` 对空 path 直接返回 true），但 `signatures.walk` 对每个节点在首条匹配规则后 `break`（`internal/syntaxfacts/signatures.go:310`）。因此类内方法由前面的 `row("method",...)` 优先命中、Container 正确；顶层函数仅由 `row("function", nil, false)` 命中。**不要向 `SignatureRules` 前面追加自定义兜底规则**，否则会抢先命中类内方法，产出无 Container 的 ID。
 - 结论：**必须开 `FactDeclarations | FactSignatures`**。只开 `FactDeclarations` 会丢掉全部顶层 `def`。这是与 PHP（只用 `FactDeclarations`）最关键的区别。
 - Container 由规则的 `ContainerPath` 自动填入**点分路径**（嵌套类 `Outer.Inner.method`），**不需要像 PHP 那样用 `Parent()` 上溯**。
 
@@ -24,10 +25,11 @@ codemap 目前支持 Go、TypeScript/JavaScript（含 `.vue`）与 PHP。本文�
 
 - `gotreesitter.ExtractImports(tree)` 支持 python（`imports.go:51-73,343-357`）：识别 `import_statement`/`import_from_statement`/`future_import_statement`，返回 `ImportRef{Path, From, Relative, Name, Alias, Wildcard, StartByte, EndByte}`。可直接复用做依赖 BFS，比 TS/PHP 自写 query 更准。
   - 注意：`from x import y` 时 `Path` 被拼为 `x.y`，包级解析应使用 `From`；`Relative>0` 是相对导入，需按当前文件目录解析。
+  - 性能特征：`extractPythonImportNode`（`imports.go:343-357`）对每个 import 节点取 `n.Text(source)` 后**二次解析**（`extractPythonImportsFromSourceWithReport`）。大项目（site-packages 数千文件、每文件数十 import）下这部分开销需在实测中关注，必要时改为一次性对整文件调用 `ExtractImportsFromSource` 或对 BFS 种子只扫顶层文件。
 - 调用节点是 **`call`**（不是 TS 的 `call_expression`），引用 query 不能照搬 TS。
 - Python 无 const：模块级赋值产出 Kind `variable`；`obj.attr=1`、`lst[0]=2` 不产出声明（规则要求 `NameNodeType: identifier`）。
-- `.pyi`（类型存根）由 `linguist_gen.go:1154` 映射为 python grammar，可直接解析；但同名 `.py`/`.pyi` 会产生**符号 ID 冲突**，需定义优先级。
-- `grammars.DeclarationRules/SignatureRules` 的 gate 校验：用 `entry.Name` 查表（必须精确为 `"python"`），`entry.Language` 必须返回同一个 `Language()` 实例。**不匹配会静默返回空规则 → 0 符号且无报错**，是最致命的失败模式。
+- `.pyi`（类型存根）与 `.py` 使用同一套 python grammar（gotreesitter 的 `linguist_gen.go:1154` 也有该映射，但**项目不使用 linguist 自动选 grammar**——扩展名由各插件自己的 `filter.go` 声明、grammar 由插件显式传入）。Python 插件需在 `codeExtensions` 显式加 `.pyi` 并用 `python.Language()` 解析；同名 `.py`/`.pyi` 会产生**符号 ID 冲突**，需定义优先级。
+- `grammars.DeclarationRules/SignatureRules` 的 gate 校验：用 `entry.Name` 查表（必须精确为 `"python"`，`strings.TrimSpace` 后匹配），`entry.Language` 必须非 nil 且与规则表格对应的 grammar 一致（gate 用 `factGrammar(lang)` 校验每个规则的 symbol/field，不匹配则逐条丢弃；并不要求与传给 `NewFactProgramWithOptions` 的是同一实例，但用同一实例最稳妥）。**Name 错或 Language 不对会静默返回空规则 → 0 符号且无报错**，是最致命的失败模式。
 
 ## 二、实施方案（推荐路径）
 
@@ -45,7 +47,7 @@ codemap 目前支持 Go、TypeScript/JavaScript（含 `.vue`）与 PHP。本文�
 | `discover.go` | `pyproject.toml` 主锚点（回退 `setup.py`/`setup.cfg`），`configForFile`、`relativeTo`。模板：`typescript/discover.go` |
 | `deps.go` | `site-packages`/`venv` 包锚点发现（`*.dist-info/METADATA`、`*.egg-info/PKG-INFO`、顶层单文件模块）、模块名解析（点分/相对/src layout）、BFS、`wantsIndexDeps/depDepthLimit`。模板：`typescript/deps.go` + `php/deps.go` |
 | `filter.go` | `.py`/`.pyi`；`isCodeFile` 排除 `__pycache__`/`.git`/`venv` 等；`.py/.pyi` 同 stem 去重（`.py` 优先）。模板：`typescript/filter.go` |
-| `summary.go` | **必须用 TS 版签名** `buildSummary(pkgPath, files, parts, imports, illTyped)`——PHP 版硬编码 `Imports: []string{}`，会破坏增量传播。模板：`typescript/summary.go` |
+| `summary.go` | **必须用 TS 版签名** `buildSummary(pkgPath, files, parts, imports, illTyped)`——PHP 版硬编码 `Imports: []string{}`，会破坏增量传播。模板：`typescript/summary.go`。**注意**：TS 的 `summaryParts` 只含 `d.Name+" "+d.Kind+" "+d.Shape`（`typescript/plugin.go:288`），不含签名；Python 必须在此基础上把 `SignatureFact` 的签名文本也加入 parts（如 `s.Name+" "+s.Kind+" "+s.Signature`），否则修改函数参数不会改变 ExportHash、增量剪枝会跳过 importer（PHP 审查修复 #2 同类问题）。 |
 | `methodsets.go` | 从 Facts 的 `type`/`method`/`field` 按 Container 建 MethodSet；不建模继承，`IsInterface=true`。模板：`typescript/methodsets.go` |
 | `position.go` / `warn.go` | 逐字复制 PHP 版 |
 | `plugin_test.go` / `plugin_deps_test.go` | fixture 测试，见 2.6 |
@@ -92,7 +94,7 @@ codemap 目前支持 Go、TypeScript/JavaScript（含 `.vue`）与 PHP。本文�
 |---|---|---|
 | grammar gate 静默丢弃规则 | 高 | `LangEntry.Name` 必须精确 `"python"` 且 `Language` 返回同一实例，否则 `DeclarationRules/SignatureRules` 返回空 → 0 符号无报错。缓解：严格按模板构造 + 单测断言符号数 ≥ N |
 | 只开 FactDeclarations 丢顶层函数 | 高 | 顶层 `def` 仅由 SignatureRules 覆盖。缓解：两个位都开 + 单测断言顶层 `helper` 存在 |
-| Container 手写导致 ID 分裂 | 中 | Signatures/Declarations 的 `Container` 已是点分路径；用 `Parent()` 手拼会与声明符号 ID 不一致。缓解：直接用 Fact 的 `Container` |
+| 规则顺序被破坏导致 ID 退化 | 中 | `Ancestors:nil` 的顶层函数规则会匹配任意 `function_definition`；gotreesitter 的 first-match-wins（`signatures.go:310` 的 `break`）使类内方法被前面的 `row("method")` 正确命中。缓解：不要向 `SignatureRules` 前面追加自定义兜底规则；直接用 Fact 的 `Container`，不要用 `Parent()` 手拼 |
 | `packageID` 与 `pyprojectPackage` 漂移 | 高 | 增量更新静默失效。缓解：共同规则约定 + 交叉测试 |
 | manifest 三处不同步 | 高 | 变更检测失效、幽灵包残留。缓解：三处同批修改 + 单测 |
 | 检测顺序 `php < python < typescript` | 中 | 混合项目误判。缓解：Python LooksLike 主动让位 + 显式 `--language python` |
