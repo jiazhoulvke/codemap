@@ -19,7 +19,10 @@ func init() {
 }
 
 // Plugin is the Go language plugin.
-type Plugin struct{}
+type Plugin struct {
+	mu          sync.Mutex
+	streamCache *streamCache // set by StreamIndexPaths, consumed by StreamIndex
+}
 
 func (p *Plugin) Name() string         { return "go" }
 func (p *Plugin) Version() string      { return "0.1.0" }
@@ -56,32 +59,21 @@ func defaultExtractPackage(pkg *packages.Package, root string) core.PackageIndex
 	}
 }
 
-func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexResult, error) {
+// buildTargets loads packages and returns the BFS-ordered extraction targets
+// plus the set of workspace package paths (for External marking).
+func buildTargets(ctx context.Context, req core.IndexRequest) ([]*packages.Package, map[string]bool, error) {
 	pkgs, err := loadPackagesForIndex(ctx, req)
 	if err != nil {
-		return core.IndexResult{}, err
+		return nil, nil, err
 	}
-	result := core.IndexResult{}
-	// A PkgPath must appear exactly once: storage.WritePackages deletes a
-	// package's data before writing, so duplicates would clobber each other.
 	workspacePkgs := make(map[string]bool, len(pkgs))
 	for _, pkg := range pkgs {
 		if pkg != nil && pkg.Types != nil {
 			workspacePkgs[pkg.PkgPath] = true
 		}
 	}
-
 	targets := make([]*packages.Package, 0, len(pkgs))
 	if wantsIndexDeps(req) {
-		// Walk the full dependency closure (standard library + third-party
-		// modules). NeedDeps in loadMode() makes Syntax/TypesInfo available for
-		// every package, so dependencies are indexed exactly like workspace
-		// packages. Workspace packages come first; the BFS order is stable.
-		//
-		// Traversal and extraction are deliberately separate: a package with
-		// Types==nil cannot be extracted, but its imports must still be walked
-		// so their transitive dependencies are not silently dropped. A single
-		// `seen` map keyed by PkgPath guards both operations.
 		seen := make(map[string]bool, len(pkgs))
 		type item struct {
 			pkg   *packages.Package
@@ -97,15 +89,12 @@ func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexRe
 			queue = append(queue, item{pkg: q, depth: d})
 		}
 		for _, pkg := range pkgs {
-			enqueue(pkg, 0) // workspace packages are depth 0
+			enqueue(pkg, 0)
 		}
 		for len(queue) > 0 {
 			it := queue[0]
 			queue = queue[1:]
 			q := it.pkg
-			// Imports are enqueued even when q itself cannot be extracted.
-			// Packages deeper than the configured limit are not indexed and
-			// their imports are not traversed.
 			if it.depth < limit {
 				for _, imp := range q.Imports {
 					enqueue(imp, it.depth+1)
@@ -123,9 +112,14 @@ func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexRe
 			}
 		}
 	}
+	return targets, workspacePkgs, nil
+}
 
-	// --jobs governs parallel extraction. Each worker writes to its own slot,
-	// preserving deterministic order regardless of completion order.
+func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexResult, error) {
+	targets, workspacePkgs, err := buildTargets(ctx, req)
+	if err != nil {
+		return core.IndexResult{}, err
+	}
 	workers := workerCount(parseJobs(req), len(targets))
 	slots := make([]core.PackageIndex, len(targets))
 	work := make(chan int)
@@ -148,6 +142,87 @@ func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexRe
 	}
 	close(work)
 	wg.Wait()
-	result.Packages = append(result.Packages, slots...)
-	return result, nil
+	return core.IndexResult{Packages: slots}, nil
+}
+
+// streamCacheKey carries buildTargets results between StreamIndexPaths and
+// StreamIndex within one indexing run, avoiding a second expensive packages.Load.
+type streamCache struct {
+	targets       []*packages.Package
+	workspacePkgs map[string]bool
+}
+
+// StreamIndexPaths returns package paths without extracting symbols and
+// caches the loaded targets for the following StreamIndex call.
+func (p *Plugin) StreamIndexPaths(ctx context.Context, req core.IndexRequest) ([]string, error) {
+	targets, workspacePkgs, err := buildTargets(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(targets))
+	for _, t := range targets {
+		out = append(out, t.PkgPath)
+	}
+	p.mu.Lock()
+	p.streamCache = &streamCache{targets: targets, workspacePkgs: workspacePkgs}
+	p.mu.Unlock()
+	return out, nil
+}
+
+// StreamIndex emits one package at a time for immediate persistence.
+func (p *Plugin) StreamIndex(ctx context.Context, req core.IndexRequest, emit func(core.PackageIndex) error) error {
+	var targets []*packages.Package
+	var workspacePkgs map[string]bool
+	p.mu.Lock()
+	cached := p.streamCache
+	p.streamCache = nil
+	p.mu.Unlock()
+	if cached != nil {
+		targets, workspacePkgs = cached.targets, cached.workspacePkgs
+	} else {
+		var err error
+		targets, workspacePkgs, err = buildTargets(ctx, req)
+		if err != nil {
+			return err
+		}
+	}
+	workers := workerCount(parseJobs(req), len(targets))
+	jobs := make(chan int)
+	errs := make(chan error, 1)
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				pkg := targets[i]
+				index := extractPackage(pkg, req.Root)
+				if !workspacePkgs[pkg.PkgPath] {
+					index.External = true
+				}
+				// Drop this package's AST/TypesInfo as soon as it has been
+				// extracted and emitted. Without this, the whole import graph
+				// stays reachable for the entire run and GC cannot reclaim it.
+				targets[i] = nil
+				if err := emit(index); err != nil {
+					select {
+					case errs <- err:
+					default:
+					}
+					return
+				}
+			}
+		}()
+	}
+	for i := range targets {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	select {
+	case err := <-errs:
+		return err
+	default:
+		return nil
+	}
 }
