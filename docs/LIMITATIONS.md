@@ -63,3 +63,11 @@
 - 魔术方法（`__call`/`__get`）、变量函数名、反射、`call_user_func` 等动态调用静态分析不可见。
 - 每个 `composer.json` 为一个逻辑包；没有 `composer.json` 的脚本目录需显式 `--language php`，不自动识别。
 - 同时有 `composer.json` 与 JS/TS 清单的项目默认按 TypeScript 识别；索引 PHP 需显式 `--language php` 并单独建库。
+
+### JS/TS 与 PHP 依赖索引
+
+- JS/TS 默认索引 `node_modules`，PHP 默认索引 `vendor`；依赖包各自成为独立逻辑包（`dep:<name>` / `vendor:<vendor>/<pkg>`）。
+- 依赖包只抽取符号（供 `search`/`definition` 使用），**不建立依赖内部的候选引用图**；工作区包保留完整引用。
+- `--dep-depth` 按导入图层数裁剪：工作区为第 0 层，直接依赖为第 1 层，超过上限的依赖不再索引也不再向下遍历。
+- TS 在依赖树内索引 `.d.ts`（npm 类型主要在其中），工作区内仍排除；PHP 只索引 composer.json `autoload` 声明的源码，`autoload-dev` 的测试代码不索引。
+- 依赖的解析基于语法层 import/use 语句；动态 `require`、Composer 类名自动加载的复杂映射可能漏边。`--precise` 对依赖文件不生效。

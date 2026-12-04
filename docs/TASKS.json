@@ -149,6 +149,11 @@
       "id": "PHPREV",
       "title": "PHP 插件审查修复",
       "exit_criteria": "4 项全部修复；CI 全绿"
+    },
+    {
+      "id": "DEPS",
+      "title": "TS/PHP 依赖索引",
+      "exit_criteria": "默认索引 node_modules/vendor；dep-depth 生效；流式写库内存可控"
     }
   ],
   "tasks": [
@@ -2672,6 +2677,28 @@
       },
       "plan_ref": "—",
       "files": "php/{symbols.go,summary.go,refs.go,plugin.go,plugin_test.go}"
+    },
+    {
+      "id": "DEPS-01",
+      "phase": "DEPS",
+      "title": "TS/PHP 默认索引依赖（带深度限制与流式写库）",
+      "status": "done",
+      "depends_on": [],
+      "description": "TS/PHP 发现 node_modules/vendor 包锚点，从 import/use query 构建导入图并按 dep-depth BFS 裁剪；TS 依赖树内放开 .d.ts，PHP 按 autoload 过滤；Summary.Imports 填充依赖边；新增 core.StreamIndexer，analyze 逐包写库；两遍扫描不缓存 AST、FactSet 字符串脱离 arena；依赖包单遍只抽符号。",
+      "acceptance_criteria": [
+        "依赖符号可查",
+        "dep-depth 生效",
+        "--no-index-deps 可关闭",
+        "内存可控",
+        "CI 全绿"
+      ],
+      "result": {
+        "date": "2026-12-04",
+        "summary": "完成；真实前端项目 dpo-one-frontend 20k+ 文件：40s 完成、峰值内存约 700MB（此前 >6GB）、24 包/18361 符号；--no-index-deps 6.5s/1 包",
+        "evidence": "TestDepsDepthLimit / TestPHPDepsDepthLimit / TestDependencyPackageIDMirrors 通过；CI 全绿"
+      },
+      "plan_ref": "C:/Users/gientech/.codebuddy/plans/stellar-forging-einstein-XiJRnFo3.md",
+      "files": "typescript/{deps,segments}.go, php/deps.go, core/plugin.go, analyze/orchestrator.go, incremental/*, monitor/monitor.go, docs"
     }
   ]
 }
