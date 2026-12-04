@@ -69,3 +69,11 @@
 - 曾评估"分批 `packages.Load`"方案，但**驳回**：历史实测 7 次 `go list` 慢 3×（见上文），且 export data 闭包无法按批切分、watermark 中间提交有静默数据丢失风险。
 - 采用低风险优化：`StreamIndex` 在每包抽取并 emit 后立即把 `targets[i]` 置 nil，使 GC 可逐个回收已处理包的 AST/TypesInfo。实测抽取 239 包时 HeapAlloc 从 2.09 GB 降到 **886 MB（-58%）**，进程 RSS 峰值从 2.72 GB 降到 2.50 GB 并在后段回落到 1.2 GB。
 - 残余的 ~1.2 GB 是 `Load` 阶段一次性分配的 `HeapSys`（Go runtime 不归还 OS）与共享 Fset，属于 `x/tools` 加载方式的固有成本，不引入多次 Load 的前提下无法进一步压缩。
+
+### ParseFile 轻量解析（2026-12-04，后续无损优化）
+
+在 `baseConfig` 注入自定义 `ParseFile`：`parser.AllErrors | parser.SkipObjectResolution`，去掉默认自带的 `ParseComments`。安全性已核实：项目不读取注释，`go/types` 与本项目均不依赖 `ast.Ident.Obj`（`go/types` 用自己的 `Info.Defs/Uses`）。
+
+- 正确性：`--no-index-deps` 全量索引前后对比，包数 16、符号数 597、方法集 53 完全一致；refs 与当前基线一致（4977，另一次旧二进制的 4971 差异源于构建版本不同，非本次优化）。重复运行输出完全一致。
+- 内存：codemap 自身默认索引（含依赖）RSS 峰值从 **2722 MB 降到 2354 MB（-13.5%）**，后段回落到 1.7 GB。收益来自省去 `ast.Object` 图与注释节点的分配。
+- 结论：零语义变化、可保留。更大的内存下降需改用 export data 加载依赖（会丢失依赖的未导出符号/位置/引用，用户已明确否决）。

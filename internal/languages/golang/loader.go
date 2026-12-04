@@ -2,6 +2,9 @@ package golang
 
 import (
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"runtime"
 	"sort"
 	"strconv"
@@ -81,6 +84,13 @@ func baseConfig(req core.IndexRequest, ctx context.Context) *packages.Config {
 		Tests:      false,
 		BuildFlags: []string{"-tags=" + tags},
 		Context:    ctx,
+		// Skip ast.Object resolution (Ident.Obj / ast.File.Scope) and comment
+		// nodes. Neither go/types nor this plugin uses them: go/types builds
+		// its own Info.Defs/Uses, and the plugin never reads Doc/Comments.
+		// This trims a meaningful amount of AST allocation per source file.
+		ParseFile: func(fset *token.FileSet, filename string, src []byte) (*ast.File, error) {
+			return parser.ParseFile(fset, filename, src, parser.AllErrors|parser.SkipObjectResolution)
+		},
 	}
 }
 
