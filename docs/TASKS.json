@@ -159,6 +159,11 @@
       "id": "GOMEM",
       "title": "Go 索引内存 profile 与低风险优化",
       "exit_criteria": "profile 定位完成；已抽取包及时释放；决策有据可查"
+    },
+    {
+      "id": "GOMEM2",
+      "title": "Go ParseFile 无损优化",
+      "exit_criteria": "语义等价；内存下降；CI 全绿"
     }
   ],
   "tasks": [
@@ -2724,6 +2729,26 @@
       },
       "plan_ref": "C:/Users/gientech/.codebuddy/plans/toasty-nebula-babbage-0ZcsEsD6.md",
       "files": "golang/plugin.go, golang/plugin_memory_test.go, docs/PERF.md"
+    },
+    {
+      "id": "GOMEM2-01",
+      "phase": "GOMEM2",
+      "title": "轻量 ParseFile 降低 packages.Load 内存",
+      "status": "done",
+      "depends_on": [],
+      "description": "baseConfig 注入 ParseFile 用 parser.SkipObjectResolution 并去 ParseComments；加单测验证 ast.Object 跳过且声明完整；端到端对比索引结果一致性。",
+      "acceptance_criteria": [
+        "符号/引用/方法集等价",
+        "内存下降",
+        "CI 全绿"
+      ],
+      "result": {
+        "date": "2026-12-04",
+        "summary": "完成；RSS 峰值 2722MB→2354MB（-13.5%），索引结果等价",
+        "evidence": "TestParseFileSkipsObjectResolution 通过；--no-index-deps 前后 16 包/597 符号/53 方法集一致；docs/PERF.md 记录"
+      },
+      "plan_ref": "C:/Users/gientech/.codebuddy/plans/toasty-nebula-babbage-0ZcsEsD6.md",
+      "files": "golang/loader.go, golang/loader_parse_test.go, docs/PERF.md"
     }
   ]
 }
