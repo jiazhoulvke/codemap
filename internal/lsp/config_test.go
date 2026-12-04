@@ -13,6 +13,7 @@ import (
 	// Language plugins register themselves so DetectLanguage can find them.
 	_ "github.com/jiazhoulvke/codemap/internal/languages/golang"
 	_ "github.com/jiazhoulvke/codemap/internal/languages/php"
+	_ "github.com/jiazhoulvke/codemap/internal/languages/python"
 	_ "github.com/jiazhoulvke/codemap/internal/languages/typescript"
 )
 

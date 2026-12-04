@@ -17,5 +17,6 @@ The following dependencies are used:
 | github.com/spf13/viper | v1.21.0 | MIT |
 | github.com/sourcegraph/scip (optional) | latest | Apache-2.0 |
 | github.com/odvcencio/gotreesitter | v0.58.0 | MIT |
+| gotreesitter Python grammar (bundled) | v0.58.0 | MIT |
 
 License identification is a technical assessment and is not legal advice.

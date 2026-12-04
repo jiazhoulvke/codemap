@@ -40,7 +40,7 @@ func RegisterFlags(fs *pflag.FlagSet) {
 	fs.Bool("auto-update", true, "run one background incremental index update at startup")
 	fs.Bool("monitor", true, "watch the workspace and update the index automatically after code changes")
 	fs.Duration("debounce", monitor.DefaultDebounce, "quiet period before reindexing after the last file change")
-	fs.String("language", "go", "language to index when auto-update/monitor writes the index (go, typescript, php)")
+	fs.String("language", "go", "language to index when auto-update/monitor writes the index (go, typescript, php, python)")
 }
 
 // LoadConfig resolves flags, environment and .codemap.yaml using the same

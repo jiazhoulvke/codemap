@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	_ "github.com/jiazhoulvke/codemap/internal/languages/php"
+	_ "github.com/jiazhoulvke/codemap/internal/languages/python"
 	_ "github.com/jiazhoulvke/codemap/internal/languages/typescript"
 	"github.com/jiazhoulvke/codemap/internal/storage"
 )

@@ -10,6 +10,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/jiazhoulvke/codemap/internal/config"
 	_ "github.com/jiazhoulvke/codemap/internal/languages/php"
+	_ "github.com/jiazhoulvke/codemap/internal/languages/python"
 	_ "github.com/jiazhoulvke/codemap/internal/languages/typescript"
 )
 
@@ -198,6 +199,23 @@ func TestRelevantAcceptsPluginExtensions(t *testing.T) {
 		{"src/App.vue", true},
 		{"README.md", false},
 		{"vendor/pkg/Foo.php", true},
+	} {
+		if got := relevant(tc.path); got != tc.want {
+			t.Errorf("relevant(%q) = %t, want %t", tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestRelevantAcceptsPythonExtensions(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want bool
+	}{
+		{"src/app.py", true},
+		{"src/app.pyi", true},
+		{"pyproject.toml", true},
+		{"requirements.txt", true},
+		{"README.md", false},
 	} {
 		if got := relevant(tc.path); got != tc.want {
 			t.Errorf("relevant(%q) = %t, want %t", tc.path, got, tc.want)

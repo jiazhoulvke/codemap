@@ -68,7 +68,7 @@ var runIndex = analyze.RunIndex
 func relevant(path string) bool {
 	base := filepath.Base(path)
 	switch base {
-	case "go.mod", "go.sum", "go.work", "go.work.sum", "composer.json", "composer.lock":
+	case "go.mod", "go.sum", "go.work", "go.work.sum", "composer.json", "composer.lock", "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt":
 		return true
 	}
 	// Accept any extension claimed by a registered language plugin (and .go
