@@ -51,3 +51,21 @@
 - 进一步优化方向：并行加载更多批次（`--jobs`）、持久化 export data 缓存、减少 `NeedDeps` 范围。
 
 > 注：以上为本机合成仓数据，真实仓库因依赖规模、类型复杂度与磁盘 IO 会有差异。
+
+## Go 索引内存 profile 与优化决策（2026-12-04）
+
+实测三种语言默认索引（含依赖）的峰值内存：Go **2.7 GB**、TypeScript **668 MB**、PHP <50 MB。对 Go 做了 heap profile（`CODEMAP_MEMPROFILE` 临时探针，验证后已移除），关键数据：
+
+| 阶段 | HeapAlloc | Sys | 说明 |
+|---|---|---|---|
+| `packages.Load` 返回后 | 1.28 GB | 1.62 GB | AST + TypesInfo 已全部常驻 |
+| 抽取 119/615 包 | 1.57 GB | 2.22 GB | 抽取产物开始累积 |
+| 抽取 239/615 包（优化前） | 2.09 GB | 2.72 GB | 整张 import 图仍可达，GC 无法回收已抽取包 |
+
+`go tool pprof -top` 显示大头是 `go/types.(*Checker).recordTypeAndValue`（232→425 MB）与 parser 相关分配，即 `pkg.TypesInfo` 与 AST；项目自身的 `refExtractor.add` 仅 ~32 MB。
+
+**结论与决策**：
+- 内存主因是 `packages.Load` 在 `NeedDeps` 下一次加载全部依赖的 AST/TypesInfo，这是 `x/tools` 的固有行为。
+- 曾评估"分批 `packages.Load`"方案，但**驳回**：历史实测 7 次 `go list` 慢 3×（见上文），且 export data 闭包无法按批切分、watermark 中间提交有静默数据丢失风险。
+- 采用低风险优化：`StreamIndex` 在每包抽取并 emit 后立即把 `targets[i]` 置 nil，使 GC 可逐个回收已处理包的 AST/TypesInfo。实测抽取 239 包时 HeapAlloc 从 2.09 GB 降到 **886 MB（-58%）**，进程 RSS 峰值从 2.72 GB 降到 2.50 GB 并在后段回落到 1.2 GB。
+- 残余的 ~1.2 GB 是 `Load` 阶段一次性分配的 `HeapSys`（Go runtime 不归还 OS）与共享 Fset，属于 `x/tools` 加载方式的固有成本，不引入多次 Load 的前提下无法进一步压缩。

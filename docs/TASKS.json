@@ -154,6 +154,11 @@
       "id": "DEPS",
       "title": "TS/PHP 依赖索引",
       "exit_criteria": "默认索引 node_modules/vendor；dep-depth 生效；流式写库内存可控"
+    },
+    {
+      "id": "GOMEM",
+      "title": "Go 索引内存 profile 与低风险优化",
+      "exit_criteria": "profile 定位完成；已抽取包及时释放；决策有据可查"
     }
   ],
   "tasks": [
@@ -2699,6 +2704,26 @@
       },
       "plan_ref": "C:/Users/gientech/.codebuddy/plans/stellar-forging-einstein-XiJRnFo3.md",
       "files": "typescript/{deps,segments}.go, php/deps.go, core/plugin.go, analyze/orchestrator.go, incremental/*, monitor/monitor.go, docs"
+    },
+    {
+      "id": "GOMEM-01",
+      "phase": "GOMEM",
+      "title": "Go 内存 profile 与 streamCache 释放优化",
+      "status": "done",
+      "depends_on": [],
+      "description": "加临时 CODEMAP_MEMPROFILE 探针定位 2.7GB 来源：Load 后 1.28GB（AST/TypesInfo），抽取中累积到 2.09GB。驳回分批 Load 方案（回退历史 go list 优化、export data 闭包不可切分、watermark 风险）；改为 StreamIndex 每包 emit 后 targets[i]=nil，GC 可逐个回收。",
+      "acceptance_criteria": [
+        "抽取阶段 HeapAlloc 显著下降",
+        "两阶段行为等价",
+        "CI 全绿"
+      ],
+      "result": {
+        "date": "2026-12-04",
+        "summary": "完成；抽取 239 包 HeapAlloc 2093MB→886MB（-58%），RSS 峰值 2722MB→2497MB 且后段回落 1.2GB",
+        "evidence": "TestStreamIndexReleasesPackages 通过；docs/PERF.md 记录 profile 数据与决策"
+      },
+      "plan_ref": "C:/Users/gientech/.codebuddy/plans/toasty-nebula-babbage-0ZcsEsD6.md",
+      "files": "golang/plugin.go, golang/plugin_memory_test.go, docs/PERF.md"
     }
   ]
 }
