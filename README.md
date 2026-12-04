@@ -175,7 +175,7 @@ codemap-lsp --root /abs/path/to/repo
 ## 局限
 
 - `callers` 是静态调用点，不覆盖接口动态分派、函数值调用、反射调用。
-- 默认会索引依赖；用 `--no-index-deps` 可关闭，此时外部符号查询不可用。`--dep-depth` 只限制**入库**深度，不减少加载耗时——想省去依赖加载时间请用 `--no-index-deps`。
+- 默认会索引依赖（Go 的依赖闭包、JS/TS 的 `node_modules`、PHP 的 `vendor`）；用 `--no-index-deps` 可关闭，此时外部符号查询不可用。`--dep-depth` 限制导入图深度（默认 `10`）；JS/TS/PHP 对大依赖树采用流式写库以控制内存，依赖包只索引符号不建内部引用图。
 - 不索引局部变量、`_`、`init`；Go 的 `_test.go` 不参与索引。
 - TypeScript/JavaScript 的 `impls` 仅识别显式 `implements`/`extends`/`override`；引用可能包含少量同名误报，`--precise` 可缓解。
 

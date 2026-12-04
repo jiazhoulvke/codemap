@@ -129,7 +129,7 @@ func TestDetectorExcludesDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range changes {
-		for _, prefix := range []string{".git/", ".worktrees/", "vendor/", "testdata/", "_hidden/"} {
+		for _, prefix := range []string{".git/", ".worktrees/", "testdata/", "_hidden/"} {
 			if len(c.Path) >= len(prefix) && c.Path[:len(prefix)] == prefix {
 				t.Fatalf("excluded path appeared in changes: %v", c)
 			}

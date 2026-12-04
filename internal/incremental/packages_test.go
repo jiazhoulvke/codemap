@@ -114,3 +114,22 @@ func TestPHPDetectionAndPackageMapping(t *testing.T) {
 		t.Fatal("composer.json must be a manifest change")
 	}
 }
+
+func TestDependencyPackageIDMirrors(t *testing.T) {
+	dir := t.TempDir()
+	// TS: node_modules/pkg/package.json -> dep:pkg
+	os.MkdirAll(filepath.Join(dir, "node_modules", "react"), 0o755)
+	os.WriteFile(filepath.Join(dir, "node_modules", "react", "package.json"), []byte(`{"name":"react"}`), 0o644)
+	if got := tsconfigPackage(dir, "node_modules/react/index.js"); got != "dep:react" {
+		t.Fatalf("tsconfigPackage dep = %q, want dep:react", got)
+	}
+	// PHP: vendor/vendor/pkg/composer.json -> vendor:vendor/pkg
+	os.MkdirAll(filepath.Join(dir, "vendor", "acme", "lib"), 0o755)
+	os.WriteFile(filepath.Join(dir, "vendor", "acme", "lib", "composer.json"), []byte(`{}`), 0o644)
+	if got := composerPackage(dir, "vendor/acme/lib/src/X.php"); got != "vendor:acme/lib" {
+		t.Fatalf("composerPackage vendor = %q, want vendor:acme/lib", got)
+	}
+	if !IsManifestChange([]Change{{Path: "package-lock.json", Kind: "modified"}}) {
+		t.Fatal("npm lockfile must be a manifest change")
+	}
+}

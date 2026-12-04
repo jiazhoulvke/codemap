@@ -16,7 +16,7 @@ import (
 // RecordManifests stores the hashes of go.mod/go.work in metadata so the
 // detector can notice module changes that trigger a full rebuild.
 func RecordManifests(db *sql.DB, root string) error {
-	for _, name := range []string{"go.mod", "go.work", "composer.json", "composer.lock"} {
+	for _, name := range []string{"go.mod", "go.work", "composer.json", "composer.lock", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"} {
 		data, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {
 			continue
@@ -179,7 +179,7 @@ func ConfigChanged(db *sql.DB, current map[string]string) (bool, error) {
 func IsManifestChange(changes []Change) bool {
 	for _, c := range changes {
 		switch c.Path {
-		case "go.mod", "go.work", "composer.json", "composer.lock":
+		case "go.mod", "go.work", "composer.json", "composer.lock", "package-lock.json", "yarn.lock", "pnpm-lock.yaml":
 			return true
 		}
 	}
@@ -199,6 +199,25 @@ func isJSOrTS(rel string) bool {
 // internal/languages/typescript.packageID. Files without a tsconfig map to
 // the "syntactic" fallback package.
 func tsconfigPackage(root, rel string) string {
+	// node_modules files belong to dep:<name>, mirroring typescript.deps.go.
+	if idx := strings.LastIndex(filepath.ToSlash(rel), "node_modules/"); idx >= 0 {
+		tail := filepath.ToSlash(rel)[idx+len("node_modules/"):]
+		parts := strings.Split(tail, "/")
+		name := parts[0]
+		if strings.HasPrefix(name, "@") && len(parts) >= 2 {
+			name += "/" + parts[1]
+		}
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash("node_modules/"+name+"/package.json")))
+		if err == nil {
+			var obj struct {
+				Name string `json:"name"`
+			}
+			if json.Unmarshal(data, &obj) == nil && obj.Name != "" {
+				name = obj.Name
+			}
+		}
+		return "dep:" + name
+	}
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	dir := filepath.Dir(abs)
 	for {
@@ -239,6 +258,13 @@ func isPHP(rel string) bool {
 // to the "syntactic" fallback package. This is a mirror of php.packageID:
 // root composer.json -> "composer", nested -> "composer:<rel-dir>".
 func composerPackage(root, rel string) string {
+	// vendor files belong to vendor:<vendor>/<package>, mirroring php.deps.go.
+	if idx := strings.Index(filepath.ToSlash(rel), "vendor/"); idx >= 0 {
+		parts := strings.Split(filepath.ToSlash(rel)[idx+len("vendor/"):], "/")
+		if len(parts) >= 2 {
+			return "vendor:" + parts[0] + "/" + parts[1]
+		}
+	}
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	dir := filepath.Dir(abs)
 	for {

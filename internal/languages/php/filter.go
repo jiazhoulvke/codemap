@@ -9,8 +9,8 @@ import (
 var codeExtensions = []string{".php", ".phtml"}
 
 // isCodeFile reports whether path is an indexable PHP source file.
-// PHPUnit test files are deliberately included (P0 decision, see
-// docs/PHP_PLAN.md §2.3.4); vendor/ and build output are excluded.
+// PHPUnit test files are deliberately included (P0 decision). vendor files
+// are allowed here and selected by the depth-limited dependency BFS.
 func isCodeFile(path string) bool {
 	ext := strings.ToLower(filepath.Ext(path))
 	switch ext {
@@ -20,7 +20,7 @@ func isCodeFile(path string) bool {
 	}
 	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
 		switch part {
-		case "vendor", "node_modules", "dist", "build", "out", ".git", ".codemap":
+		case "dist", "build", "out", ".git", ".codemap":
 			return false
 		}
 	}

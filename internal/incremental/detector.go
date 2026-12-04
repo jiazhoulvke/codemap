@@ -148,7 +148,7 @@ func hasBuildConstraint(path string) bool {
 func excludedDir(rel string) bool {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	for _, p := range parts {
-		if p == ".git" || p == ".worktrees" || p == "vendor" || p == "testdata" || strings.HasPrefix(p, "_") {
+		if p == ".git" || p == ".worktrees" || p == "testdata" || strings.HasPrefix(p, "_") {
 			return true
 		}
 	}
@@ -196,7 +196,7 @@ func (d *Detector) Scan() ([]Change, error) {
 		base := filepath.Base(path)
 		rel := core.NormalizePath(d.root, path)
 		switch base {
-		case "go.mod", "go.work", "composer.json", "composer.lock":
+		case "go.mod", "go.work", "composer.json", "composer.lock", "package-lock.json", "yarn.lock", "pnpm-lock.yaml":
 			// Manifests are tracked in metadata, not in files (they are not
 			// part of CompiledGoFiles).
 			var stored string

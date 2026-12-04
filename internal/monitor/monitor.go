@@ -96,7 +96,7 @@ func relevant(path string) bool {
 	// change under any excluded directory is skipped.
 	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
 		switch part {
-		case ".git", ".codemap", ".worktrees", "vendor", "testdata", "node_modules":
+		case ".git", ".codemap", ".worktrees", "testdata":
 			return false
 		}
 	}
@@ -130,7 +130,7 @@ func addTree(w watcher, root string) error {
 		if relErr == nil && rel != "." {
 			for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
 				switch part {
-				case ".git", ".codemap", ".worktrees", "vendor", "node_modules":
+				case ".git", ".codemap", ".worktrees":
 					return filepath.SkipDir
 				}
 			}

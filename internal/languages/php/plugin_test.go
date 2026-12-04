@@ -104,8 +104,8 @@ func TestPHPLanguageOf(t *testing.T) {
 	if !isCodeFile("src/A.phtml") {
 		t.Fatal(".phtml should be indexed")
 	}
-	if isCodeFile("vendor/pkg/A.php") {
-		t.Fatal("vendor files must be excluded")
+	if !isCodeFile("vendor/pkg/A.php") {
+		t.Fatal("vendor files are allowed by isCodeFile; the dep BFS selects them")
 	}
 	if isCodeFile("src/A.php.bak") {
 		t.Fatal("non-PHP files must be excluded")

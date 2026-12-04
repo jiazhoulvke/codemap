@@ -86,10 +86,10 @@ func TestRelevant(t *testing.T) {
 		{"foo_test.go", true}, // .go files include tests
 		{".git/config", false},
 		{".codemap/index.db", false},
-		{"vendor/lib/x.go", false},
+		{"vendor/lib/x.go", true}, // dependencies are indexed now
 		{"testdata/fixture/x.go", false},
 		{".worktrees/feat/main.go", false},
-		{"node_modules/x.js", false},
+		{"node_modules/x.js", true},
 	}
 	for _, tc := range tests {
 		if got := relevant(tc.path); got != tc.want {
@@ -197,7 +197,7 @@ func TestRelevantAcceptsPluginExtensions(t *testing.T) {
 		{"src/Foo.php", true},
 		{"src/App.vue", true},
 		{"README.md", false},
-		{"vendor/pkg/Foo.php", false},
+		{"vendor/pkg/Foo.php", true},
 	} {
 		if got := relevant(tc.path); got != tc.want {
 			t.Errorf("relevant(%q) = %t, want %t", tc.path, got, tc.want)
