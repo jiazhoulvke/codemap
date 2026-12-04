@@ -83,7 +83,9 @@ func TestFilterSkipsNonIndexedFiles(t *testing.T) {
 		{"src/main.test.ts", false},
 		{"src/main.spec.tsx", false},
 		{"src/types.d.ts", false},
-		{"node_modules/pkg/index.ts", false},
+		{"node_modules/pkg/index.ts", true},   // selected by dep BFS, not by isCodeFile
+		{"node_modules/pkg/index.d.ts", true}, // .d.ts allowed inside the dependency tree
+		{"src/types.d.ts", false},             // workspace .d.ts still excluded
 		{"dist/out.js", false},
 		{"README.md", false},
 	} {

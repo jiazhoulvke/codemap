@@ -37,17 +37,12 @@ func (p *Plugin) LooksLike(root string) bool {
 			return true
 		}
 	}
-	// Also accept a root with source files but no manifest. Detection only
-	// needs a boolean, so stop at the first source file instead of walking
-	// the entire tree (which can be very large on a watched monorepo).
 	found := false
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
 		if d.IsDir() {
-			// Skip heavy/vendor dirs; a manifest would have caught a real
-			// project at the root already.
 			switch d.Name() {
 			case "node_modules", ".git", "dist", "build", ".next", "vendor":
 				return filepath.SkipDir
@@ -66,23 +61,64 @@ func (p *Plugin) LooksLike(root string) bool {
 // Test seams (package-level; not safe for parallel tests).
 var discoverProjectsForIndex = discoverProjects
 
-// Index indexes JS/TS projects. Each tsconfig.json is one logical package;
-// source files outside every project are collected into a syntax-only
-// fallback package marked IllTyped.
-func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexResult, error) {
+// buildGroups discovers files, selects depth-limited dependencies, and groups
+// files into logical packages (workspace tsconfig packages and dep:<name>).
+func buildGroups(req core.IndexRequest) (map[string][]string, map[string]bool, error) {
 	configs, err := discoverProjectsForIndex(req.Root)
 	if err != nil {
-		return core.IndexResult{}, err
+		return nil, nil, err
 	}
-	files, err := discoverCodeFiles(req.Root)
+	files, err := discoverCodeFiles(req.Root, true)
 	if err != nil {
-		return core.IndexResult{}, err
+		return nil, nil, err
 	}
 
-	// Group files by owning tsconfig; files with none go to the fallback.
-	groups := make(map[string][]string) // pkgPath -> files
+	// Dependency packages are discovered and depth-limited before grouping so
+	// node_modules files beyond the limit never reach extraction.
+	depDirToID := make(map[string]string)
+	depImports := make(map[string]bool)
+	if wantsIndexDeps(req) {
+		depPackages, err := discoverDeps(req.Root)
+		if err == nil {
+			selected, reachable := selectDeps(req.Root, files, depPackages, depDepthLimit(req))
+			for _, d := range selected {
+				depDirToID[d.Dir] = d.ID
+			}
+			depImports = reachable
+		}
+	}
+
+	// Keep workspace files plus files in selected dependency directories.
+	kept := make([]string, 0, len(files))
+	for _, f := range files {
+		keep := !isInNodeModules(f)
+		if !keep {
+			for dir := range depDirToID {
+				if strings.HasPrefix(f, dir+"/") {
+					keep = true
+					break
+				}
+			}
+		}
+		if keep {
+			kept = append(kept, f)
+		}
+	}
+	files = kept
+
+	groups := make(map[string][]string)
 	fallback := make([]string, 0)
 	for _, f := range files {
+		depPkg, bestDir := "", ""
+		for dir, id := range depDirToID {
+			if strings.HasPrefix(f, dir+"/") && len(dir) > len(bestDir) {
+				depPkg, bestDir = id, dir
+			}
+		}
+		if depPkg != "" {
+			groups[depPkg] = append(groups[depPkg], f)
+			continue
+		}
 		cfg := configForFile(f, configs)
 		if cfg == nil {
 			fallback = append(fallback, f)
@@ -95,11 +131,10 @@ func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexRe
 		groups["syntactic"] = append(groups["syntactic"], fallback...)
 	}
 
-	// Incremental requests carry explicit pkg paths; filter groups.
 	if len(req.Pkgs) > 0 {
 		want := make(map[string]bool, len(req.Pkgs))
-		for _, p := range req.Pkgs {
-			want[p] = true
+		for _, name := range req.Pkgs {
+			want[name] = true
 		}
 		for k := range groups {
 			if !want[k] {
@@ -107,15 +142,19 @@ func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexRe
 			}
 		}
 	}
+	return groups, depImports, nil
+}
 
-	pkgPaths := make([]string, 0, len(groups))
-	for k := range groups {
-		pkgPaths = append(pkgPaths, k)
+// Index indexes JS/TS projects, returning all packages at once. Prefer
+// StreamIndex for large trees to keep memory bounded.
+func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexResult, error) {
+	groups, depImports, err := buildGroups(req)
+	if err != nil {
+		return core.IndexResult{}, err
 	}
-	sort.Strings(pkgPaths)
-
-	workers := workerCount(parseJobs(req), len(pkgPaths))
-	slots := make([]core.PackageIndex, len(pkgPaths))
+	paths := sortedPkgPaths(groups)
+	workers := workerCount(parseJobs(req), len(paths))
+	slots := make([]core.PackageIndex, len(paths))
 	work := make(chan int)
 	var wg sync.WaitGroup
 	for w := 0; w < workers; w++ {
@@ -123,151 +162,53 @@ func (p *Plugin) Index(ctx context.Context, req core.IndexRequest) (core.IndexRe
 		go func() {
 			defer wg.Done()
 			for i := range work {
-				slots[i] = indexPackage(req.Root, pkgPaths[i], groups[pkgPaths[i]], wantsPrecise(req))
+				slots[i] = indexPackage(req.Root, paths[i], groups[paths[i]], wantsPrecise(req), depImports)
 			}
 		}()
 	}
-	for i := range pkgPaths {
+	for i := range paths {
 		work <- i
 	}
 	close(work)
 	wg.Wait()
-
 	return core.IndexResult{Packages: slots}, nil
 }
 
-func indexPackage(root, pkgPath string, files []string, precise bool) core.PackageIndex {
-	sort.Strings(files)
-	var symbols []core.Symbol
-	var refs []core.Reference
-	var methodSets []core.MethodSet
-	allFacts := make([]gotreesitter.FactSet, 0, len(files))
-	relFiles := make([]string, 0, len(files))
-
-	// Pass 1 collects every symbol in the package. Pass 2 resolves identifier
-	// occurrences against that complete set so cross-file references work.
-	// A parsedSegment is one parseable unit: a whole source file, or one
-	// <script> block of a .vue SFC with byte offsets into the whole file.
-	type parsedSegment struct {
-		rel        string
-		data       []byte
-		lang       *gotreesitter.Language
-		tree       *gotreesitter.Tree
-		ranges     map[string][2]uint32
-		fullStarts []int
-		offset     uint32
+// StreamIndexPaths returns package paths without extracting any symbols.
+func (p *Plugin) StreamIndexPaths(ctx context.Context, req core.IndexRequest) ([]string, error) {
+	groups, _, err := buildGroups(req)
+	if err != nil {
+		return nil, err
 	}
-	parsed := make([]parsedSegment, 0, len(files))
-	for _, file := range files {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			continue
-		}
-		rel := relativeTo(root, file)
-		if languageFor(file) == grammarVue {
-			// .vue: locate script blocks, then parse each block with the TS/JS
-			// grammar. A file with no parseable script still contributes a file
-			// entry so incremental detection tracks it.
-			fullStarts := lineStarts(data)
-			blocks, ok := vueScriptBlocks(data)
-			if ok {
-				// Track the file even with no script block, so incremental
-				// detection neither misses edits nor re-reports it as new.
-				relFiles = append(relFiles, rel)
-			}
-			for _, block := range blocks {
-				seg := data[block.Start:block.End]
-				gk := grammarForVueLang(block.Lang)
-				lang := languageOf(gk)
-				parser := gotreesitter.NewParser(lang)
-				tree, err := parser.Parse(seg)
-				if err != nil || tree == nil {
-					continue
-				}
-				program, err := newFactProgram(lang, gk)
-				if err != nil {
-					tree.Release()
-					continue
-				}
-				facts := program.Extract(tree)
-				syms, ranges := extractSymbols(pkgPath, rel, facts, fullStarts, block.Start)
-				symbols = append(symbols, syms...)
-				methodSets = append(methodSets, extractMethodSets(pkgPath, facts, syms)...)
-				allFacts = append(allFacts, facts)
-				parsed = append(parsed, parsedSegment{rel: rel, data: seg, lang: lang, tree: tree, ranges: ranges, fullStarts: fullStarts, offset: block.Start})
-			}
-			continue
-		}
-		gk := languageFor(file)
-		lang := languageOf(gk)
-		parser := gotreesitter.NewParser(lang)
-		tree, err := parser.Parse(data)
-		if err != nil || tree == nil {
-			continue
-		}
-		program, err := newFactProgram(lang, gk)
-		if err != nil {
-			tree.Release()
-			continue
-		}
-		facts := program.Extract(tree)
-		starts := lineStarts(data)
-		syms, ranges := extractSymbols(pkgPath, rel, facts, starts, 0)
-		symbols = append(symbols, syms...)
-		methodSets = append(methodSets, extractMethodSets(pkgPath, facts, syms)...)
-		allFacts = append(allFacts, facts)
-		relFiles = append(relFiles, rel)
-		parsed = append(parsed, parsedSegment{rel: rel, data: data, lang: lang, tree: tree, ranges: ranges, fullStarts: starts, offset: 0})
-	}
-
-	for _, pf := range parsed {
-		refs = append(refs, extractReferences(pkgPath, pf.rel, pf.data, pf.tree, pf.lang, symbols, pf.ranges, pf.fullStarts, pf.offset)...)
-		pf.tree.Release()
-	}
-	if precise && len(refs) > 0 {
-		if refined, err := refineReferences(root, pkgPath, files, refs, symbols); err == nil {
-			refs = refined
-		}
-	}
-
-	// Storage requires unique symbol IDs within a package. Different files
-	// may declare the same top-level name in the syntax-only fallback; keep
-	// the first occurrence.
-	dedup := make([]core.Symbol, 0, len(symbols))
-	seenSymbols := make(map[string]bool, len(symbols))
-	for _, s := range symbols {
-		if seenSymbols[s.ID] {
-			continue
-		}
-		seenSymbols[s.ID] = true
-		dedup = append(dedup, s)
-	}
-	symbols = dedup
-
-	// Same for method sets: a type may appear in more than one file.
-	msDedup := make([]core.MethodSet, 0, len(methodSets))
-	seenMS := make(map[string]bool, len(methodSets))
-	for _, ms := range methodSets {
-		if seenMS[ms.TypeSymbolID] {
-			continue
-		}
-		seenMS[ms.TypeSymbolID] = true
-		msDedup = append(msDedup, ms)
-	}
-	methodSets = msDedup
-
-	illTyped := pkgPath == "syntactic" // no tsconfig => no semantic guarantee
-	summary := buildSummary(pkgPath, relFiles, allFacts, illTyped)
-	return core.PackageIndex{
-		PkgPath:    pkgPath,
-		Symbols:    symbols,
-		References: refs,
-		MethodSets: methodSets,
-		Summary:    summary,
-	}
+	return sortedPkgPaths(groups), nil
 }
 
-func discoverCodeFiles(root string) ([]string, error) {
+// StreamIndex emits one package at a time so the caller can persist and drop
+// it immediately, keeping memory bounded for large dependency trees.
+func (p *Plugin) StreamIndex(ctx context.Context, req core.IndexRequest, emit func(core.PackageIndex) error) error {
+	groups, depImports, err := buildGroups(req)
+	if err != nil {
+		return err
+	}
+	for _, path := range sortedPkgPaths(groups) {
+		pkg := indexPackage(req.Root, path, groups[path], wantsPrecise(req), depImports)
+		if err := emit(pkg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func sortedPkgPaths(groups map[string][]string) []string {
+	out := make([]string, 0, len(groups))
+	for k := range groups {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func discoverCodeFiles(root string, includeDeps bool) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -275,9 +216,11 @@ func discoverCodeFiles(root string) ([]string, error) {
 		}
 		if d.IsDir() {
 			base := d.Name()
-			if base == "node_modules" || base == "dist" || base == "build" ||
-				base == ".next" || base == "out" || base == "coverage" ||
-				base == ".git" || base == ".codemap" {
+			if base == "dist" || base == "build" || base == ".next" || base == "out" ||
+				base == "coverage" || base == ".git" || base == ".codemap" {
+				return filepath.SkipDir
+			}
+			if base == "node_modules" && !includeDeps {
 				return filepath.SkipDir
 			}
 			return nil
@@ -294,36 +237,116 @@ func discoverCodeFiles(root string) ([]string, error) {
 	return out, err
 }
 
-func relativeTo(root, path string) string {
-	r, err := filepath.Rel(root, path)
-	if err != nil {
-		return filepath.ToSlash(path)
-	}
-	return filepath.ToSlash(r)
-}
-
-func workerCount(jobs, units int) int {
-	if units <= 0 {
-		return 0
-	}
-	if jobs <= 0 {
-		jobs = 4
-	}
-	if jobs > units {
-		jobs = units
-	}
-	if jobs < 1 {
-		jobs = 1
-	}
-	return jobs
-}
-
 func parseJobs(req core.IndexRequest) int {
 	n, err := strconv.Atoi(req.Config["jobs"])
 	if err != nil || n < 0 {
 		return 0
 	}
 	return n
+}
+
+func workerCount(jobs, packages int) int {
+	if packages == 0 {
+		return 1
+	}
+	if jobs > 0 && jobs < packages {
+		return jobs
+	}
+	if packages < 4 {
+		return packages
+	}
+	return 4
+}
+
+func indexPackage(root, pkgPath string, files []string, precise bool, depImports map[string]bool) core.PackageIndex {
+	sort.Strings(files)
+	var symbols []core.Symbol
+	var refs []core.Reference
+	var methodSets []core.MethodSet
+	summaryParts := make([]string, 0)
+	relFiles := make([]string, 0, len(files))
+
+	// Two passes without retaining file bytes or ASTs: Pass 1 collects every
+	// symbol in the package; Pass 2 re-parses each file and resolves identifier
+	// occurrences against the complete symbol set. Holding all file contents
+	// and trees at once made a 20k-file dependency tree consume >6 GB.
+	for _, file := range files {
+		forEachSegment(root, file, func(rel string, seg segment, tree *gotreesitter.Tree, facts gotreesitter.FactSet) {
+			if tree == nil {
+				if seg.data != nil {
+					relFiles = append(relFiles, rel) // SFC with no script
+				}
+				return
+			}
+			syms, _ := extractSymbols(pkgPath, rel, facts, seg.fullStarts, seg.offset)
+			symbols = append(symbols, syms...)
+			methodSets = append(methodSets, extractMethodSets(pkgPath, facts, syms)...)
+			// Copy fact strings into Go heap; FactSet may point into the
+			// tree-sitter arena which is released after this callback.
+			for _, d := range facts.Declarations {
+				if d.Container == "" {
+					summaryParts = append(summaryParts, strings.Clone(d.Name+" "+d.Kind+" "+d.Shape))
+				}
+			}
+			relFiles = append(relFiles, rel)
+		})
+	}
+	// Dependency packages only need symbols for search/jump; building their
+	// internal reference graph would double parse time and memory for tens of
+	// thousands of files with little user value. Workspace packages keep the
+	// full two-pass treatment.
+	if !strings.HasPrefix(pkgPath, "dep:") {
+		for _, file := range files {
+			forEachSegment(root, file, func(rel string, seg segment, tree *gotreesitter.Tree, facts gotreesitter.FactSet) {
+				if tree == nil || seg.data == nil {
+					return
+				}
+				_, ranges := extractSymbols(pkgPath, rel, facts, seg.fullStarts, seg.offset)
+				refs = append(refs, extractReferences(pkgPath, rel, seg.data, tree, seg.lang, symbols, ranges, seg.fullStarts, seg.offset)...)
+			})
+		}
+	}
+	if precise && len(refs) > 0 {
+		if refined, err := refineReferences(root, pkgPath, files, refs, symbols); err == nil {
+			refs = refined
+		}
+	}
+
+	seenSymbols := make(map[string]bool, len(symbols))
+	dedup := make([]core.Symbol, 0, len(symbols))
+	for _, s := range symbols {
+		if seenSymbols[s.ID] {
+			continue
+		}
+		seenSymbols[s.ID] = true
+		dedup = append(dedup, s)
+	}
+	symbols = dedup
+
+	seenMS := make(map[string]bool, len(methodSets))
+	msDedup := make([]core.MethodSet, 0, len(methodSets))
+	for _, ms := range methodSets {
+		if seenMS[ms.TypeSymbolID] {
+			continue
+		}
+		seenMS[ms.TypeSymbolID] = true
+		msDedup = append(msDedup, ms)
+	}
+
+	imports := make([]string, 0)
+	if strings.HasPrefix(pkgPath, "tsconfig") || pkgPath == "syntactic" {
+		for id := range depImports {
+			imports = append(imports, id)
+		}
+	}
+	summary := buildSummary(pkgPath, relFiles, summaryParts, imports, false)
+	return core.PackageIndex{
+		PkgPath:    pkgPath,
+		Symbols:    symbols,
+		References: refs,
+		MethodSets: msDedup,
+		Summary:    summary,
+	}
 }
 
 func wantsPrecise(req core.IndexRequest) bool {
