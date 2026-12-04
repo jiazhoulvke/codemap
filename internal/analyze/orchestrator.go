@@ -107,22 +107,39 @@ func fullIndex(ctx context.Context, cfg *config.Config, db *sql.DB) error {
 			"jobs":       strconv.Itoa(cfg.Jobs),
 		},
 	}
-	result, err := plugin.Index(ctx, req)
-	if err != nil {
-		return fmt.Errorf("analyze: plugin %s: %w", plugin.Name(), err)
-	}
-	keep := make([]string, 0, len(result.Packages))
-	for _, pkg := range result.Packages {
-		keep = append(keep, pkg.PkgPath)
-	}
-	// A full rebuild is authoritative: remove ghost entries for packages that
-	// no longer exist before writing the current result.
-	if err := storage.PrunePackages(db, keep); err != nil {
-		return err
-	}
 	started := time.Now().UnixNano()
-	if err := storage.WritePackages(db, result.Packages, cfg.Root, started); err != nil {
-		return err
+	if streamer, ok := plugin.(core.StreamIndexer); ok {
+		// Stream packages to storage one at a time so a large dependency tree
+		// does not hold every package's symbols/refs in memory at once.
+		// First pass collects package paths for pruning; the plugin's stream
+		// is then consumed and each package written immediately.
+		paths, err := streamer.StreamIndexPaths(ctx, req)
+		if err != nil {
+			return fmt.Errorf("analyze: plugin %s: %w", plugin.Name(), err)
+		}
+		if err := storage.PrunePackages(db, paths); err != nil {
+			return err
+		}
+		if err := streamer.StreamIndex(ctx, req, func(pkg core.PackageIndex) error {
+			return storage.WritePackages(db, []core.PackageIndex{pkg}, cfg.Root, started)
+		}); err != nil {
+			return fmt.Errorf("analyze: plugin %s: %w", plugin.Name(), err)
+		}
+	} else {
+		result, err := plugin.Index(ctx, req)
+		if err != nil {
+			return fmt.Errorf("analyze: plugin %s: %w", plugin.Name(), err)
+		}
+		keep := make([]string, 0, len(result.Packages))
+		for _, pkg := range result.Packages {
+			keep = append(keep, pkg.PkgPath)
+		}
+		if err := storage.PrunePackages(db, keep); err != nil {
+			return err
+		}
+		if err := storage.WritePackages(db, result.Packages, cfg.Root, started); err != nil {
+			return err
+		}
 	}
 	if err := incremental.RecordManifests(db, cfg.Root); err != nil {
 		return err

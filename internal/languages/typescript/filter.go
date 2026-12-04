@@ -23,10 +23,11 @@ func isCodeFile(path string) bool {
 	if !found {
 		return false
 	}
-	// Declaration files carry types only; they are dependency artifacts and
-	// are not indexed by default (mirrors the Go plugin's Tests:false rule).
+	// Declaration files in the workspace are noise, but inside node_modules
+	// they carry nearly all of a package's public symbols (e.g. @types/node).
+	// Allow them only in the dependency tree.
 	if strings.HasSuffix(base, ".d.ts") || strings.HasSuffix(base, ".d.mts") || strings.HasSuffix(base, ".d.cts") {
-		return false
+		return isInNodeModules(path)
 	}
 	// Test specs are excluded, consistent with Go's _test.go exclusion.
 	if strings.HasSuffix(base, ".test.ts") || strings.HasSuffix(base, ".test.tsx") ||
@@ -35,14 +36,25 @@ func isCodeFile(path string) bool {
 		strings.HasSuffix(base, ".test.vue") || strings.HasSuffix(base, ".spec.vue") {
 		return false
 	}
-	// Generated/build output and dependency trees.
+	// Generated/build output is never indexed; node_modules is handled by the
+	// dependency selection (depth limit) instead of a blanket exclusion.
 	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
 		switch part {
-		case "node_modules", "dist", "build", ".next", "out", "coverage", ".git", ".codemap":
+		case "dist", "build", ".next", "out", "coverage", ".git", ".codemap":
 			return false
 		}
 	}
 	return true
+}
+
+// isInNodeModules reports whether path is inside a node_modules directory.
+func isInNodeModules(path string) bool {
+	for _, part := range strings.Split(filepath.ToSlash(path), "/") {
+		if part == "node_modules" {
+			return true
+		}
+	}
+	return false
 }
 
 // isVueFile reports whether path is a .vue single-file component.

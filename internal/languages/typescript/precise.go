@@ -53,9 +53,10 @@ func refineReferences(root, pkgPath string, files []string, refs []core.Referenc
 	const maxChecked = 500
 	checked := 0
 	for i, r := range refs {
-		if isVueFile(r.File) {
-			// Keep syntax candidates for .vue without consuming the tsserver
-			// check budget; otherwise a large SFC could starve real .ts refs.
+		if isVueFile(r.File) || isInNodeModules(r.File) {
+			// Keep syntax candidates for .vue and dependency files without
+			// consuming the tsserver check budget; a large dependency tree
+			// would otherwise starve real workspace refs.
 			kept = append(kept, r)
 			continue
 		}

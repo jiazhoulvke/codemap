@@ -28,3 +28,14 @@ type LanguagePlugin interface {
 	Extensions() []string
 	Index(ctx context.Context, req IndexRequest) (IndexResult, error)
 }
+
+// StreamIndexer is an optional interface for plugins that can emit packages
+// one at a time. Large language trees (e.g. node_modules) otherwise require
+// holding every package's symbols and references in memory at once; streaming
+// lets the caller persist each package immediately and drop it.
+type StreamIndexer interface {
+	// StreamIndexPaths returns the logical package paths that will be emitted,
+	// without extracting symbols. Used to prune ghosts before streaming writes.
+	StreamIndexPaths(ctx context.Context, req IndexRequest) ([]string, error)
+	StreamIndex(ctx context.Context, req IndexRequest, emit func(PackageIndex) error) error
+}
