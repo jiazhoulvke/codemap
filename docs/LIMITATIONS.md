@@ -71,3 +71,12 @@
 - `--dep-depth` 按导入图层数裁剪：工作区为第 0 层，直接依赖为第 1 层，超过上限的依赖不再索引也不再向下遍历。
 - TS 在依赖树内索引 `.d.ts`（npm 类型主要在其中），工作区内仍排除；PHP 只索引 composer.json `autoload` 声明的源码，`autoload-dev` 的测试代码不索引。
 - 依赖的解析基于语法层 import/use 语句；动态 `require`、Composer 类名自动加载的复杂映射可能漏边。`--precise` 对依赖文件不生效。
+
+### Python 插件（实验性）
+
+- 符号与候选引用基于语法层解析；顶层函数依赖 gotreesitter 的 SignatureRules，类/方法/变量依赖 DeclarationRules。
+- 不建模类型推断、继承关系与动态分派（`getattr`/`__getattr__`/装饰器运行时替换）；`impls` 与 TS/PHP 一致只返回显式声明同名方法的类型。
+- 不做跨包/跨模块引用解析：依赖包只索引符号供搜索，不建引用边；`--precise` 对 Python 无效。
+- 依赖目录（`venv`/`site-packages`）默认按 BFS 深度 2 索引，不会递归展开整个虚拟环境；依赖符号来自 dist-info/egg-info 锚定包与顶层单文件模块。
+- 同名 `.py`/`.pyi` 仅索引 `.py`（实现优先）；仅存在 `.pyi` 时才索引存根。
+- 混合项目（同时有 JS/TS 或 PHP 清单）自动识别会让位给那些插件，索引 Python 需显式 `--language python`。

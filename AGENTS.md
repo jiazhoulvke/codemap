@@ -27,7 +27,7 @@ go run ./cmd/codemap search SomeName --index-path /tmp/codemap-test.db --json
 
 ## Architecture
 
-Language-neutral core with three plugins: Go (full semantics via `go/types`), TypeScript/JavaScript incl. `.vue` (syntax layer + optional tsserver precision), and PHP (syntax layer via gotreesitter). CLI entry is `cmd/codemap/main.go`, which blank-imports plugins so their `init()` registers them.
+Language-neutral core with four plugins: Go (full semantics via `go/types`), TypeScript/JavaScript incl. `.vue` (syntax layer + optional tsserver precision), PHP (syntax layer via gotreesitter), and Python (syntax layer via gotreesitter grammar-owned rules). CLI entry is `cmd/codemap/main.go`, which blank-imports plugins so their `init()` registers them.
 
 - `internal/core` — models (`Symbol`, `Reference`, `MethodSet`, `PackageSummary`, `PackageIndex`), `LanguagePlugin` interface, registry, name-based symbol IDs, path normalization. No language-specific types are exposed.
 - `internal/languages/golang` — first plugin. `packages.Load` → `go/types` → neutral model: symbols, references (with enclosing-function `FromSymbolID`), method sets (including pointer receivers), export hashes, position encoding.

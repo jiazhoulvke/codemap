@@ -133,3 +133,25 @@ func TestDependencyPackageIDMirrors(t *testing.T) {
 		t.Fatal("npm lockfile must be a manifest change")
 	}
 }
+
+func TestPythonDetectionAndPackageMapping(t *testing.T) {
+	if !isPython("src/a.py") || !isPython("src/a.pyi") {
+		t.Fatal("Python extensions must be classified as Python sources")
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "src", "demo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pyproject.toml"), []byte("[project]\nname=\"demo\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := pyprojectPackage(dir, "src/demo/core.py"); got != "pyproject" {
+		t.Fatalf("pyprojectPackage = %q, want pyproject", got)
+	}
+	if !IsManifestChange([]Change{{Path: "pyproject.toml", Kind: "modified"}}) {
+		t.Fatal("pyproject.toml must be a manifest change")
+	}
+	if !IsManifestChange([]Change{{Path: "requirements.txt", Kind: "modified"}}) {
+		t.Fatal("requirements.txt must be a manifest change")
+	}
+}

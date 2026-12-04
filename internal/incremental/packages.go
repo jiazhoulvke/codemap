@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -16,7 +17,7 @@ import (
 // RecordManifests stores the hashes of go.mod/go.work in metadata so the
 // detector can notice module changes that trigger a full rebuild.
 func RecordManifests(db *sql.DB, root string) error {
-	for _, name := range []string{"go.mod", "go.work", "composer.json", "composer.lock", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"} {
+	for _, name := range []string{"go.mod", "go.work", "composer.json", "composer.lock", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"} {
 		data, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {
 			continue
@@ -113,6 +114,12 @@ func AffectedPackages(root string, db *sql.DB, changes []Change) ([]string, erro
 			}
 			continue
 		}
+		if isPython(c.Path) {
+			if pkg := pyprojectPackage(root, c.Path); pkg != "" {
+				set[pkg] = true
+			}
+			continue
+		}
 		abs := filepath.Join(root, filepath.FromSlash(c.Path))
 		cfg := &packages.Config{Mode: packages.NeedName, Dir: root}
 		pkgs, err := packages.Load(cfg, "file="+abs)
@@ -179,7 +186,7 @@ func ConfigChanged(db *sql.DB, current map[string]string) (bool, error) {
 func IsManifestChange(changes []Change) bool {
 	for _, c := range changes {
 		switch c.Path {
-		case "go.mod", "go.work", "composer.json", "composer.lock", "package-lock.json", "yarn.lock", "pnpm-lock.yaml":
+		case "go.mod", "go.work", "composer.json", "composer.lock", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "pyproject.toml", "setup.py", "setup.cfg", "requirements.txt":
 			return true
 		}
 	}
@@ -289,4 +296,65 @@ func composerPackage(root, rel string) string {
 		dir = filepath.Dir(dir)
 	}
 	return "syntactic"
+}
+
+// isPython reports whether a relative path is a Python source file.
+func isPython(rel string) bool {
+	switch strings.ToLower(filepath.Ext(rel)) {
+	case ".py", ".pyi":
+		return true
+	}
+	return false
+}
+
+// pyprojectPackage maps a Python source file to its logical package, mirroring
+// internal/languages/python.packageID and deps.go exactly.
+func pyprojectPackage(root, rel string) string {
+	if idx := strings.Index(filepath.ToSlash(rel), "site-packages/"); idx >= 0 {
+		return "dep:" + pythonDepName(filepath.ToSlash(rel)[idx+len("site-packages/"):])
+	}
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	dir := filepath.Dir(abs)
+	for {
+		for _, anchor := range []string{"pyproject.toml", "setup.py", "setup.cfg"} {
+			candidate := filepath.Join(dir, anchor)
+			if _, err := os.Stat(candidate); err == nil {
+				configRel, err := filepath.Rel(root, candidate)
+				if err != nil {
+					return "syntactic"
+				}
+				configRel = filepath.ToSlash(configRel)
+				configRel = strings.TrimSuffix(configRel, anchor)
+				configRel = strings.TrimPrefix(configRel, "./")
+				configRel = strings.TrimSuffix(configRel, "/")
+				if configRel == "" || configRel == "." {
+					return "pyproject"
+				}
+				return "pyproject:" + configRel
+			}
+		}
+		if dir == root || filepath.Dir(dir) == dir {
+			break
+		}
+		dir = filepath.Dir(dir)
+	}
+	return "syntactic"
+}
+
+func pythonDepName(tail string) string {
+	parts := strings.Split(tail, "/")
+	if len(parts) == 0 {
+		return ""
+	}
+	name := parts[0]
+	// dist-info / egg-info directories: vendor-name-version.dist-info -> vendor
+	if strings.HasSuffix(name, ".dist-info") || strings.HasSuffix(name, ".egg-info") {
+		name = strings.TrimSuffix(strings.TrimSuffix(name, ".dist-info"), ".egg-info")
+		if i := strings.LastIndex(name, "-"); i > 0 {
+			name = name[:i]
+		}
+	}
+	// PEP 503 normalization: lowercase and collapse [-_.]+ to a single '-'.
+	re := regexp.MustCompile(`[-_.]+`)
+	return re.ReplaceAllString(strings.ToLower(name), "-")
 }

@@ -1,6 +1,6 @@
 # codemap
 
-预构建式代码索引工具：先把代码库的符号与引用关系写入本地数据库，之后查询只读这个库，无需常驻语言服务、无需每次重新分析整个项目。支持 Go、TypeScript/JavaScript（含 `.vue` 单文件组件）与 PHP。
+预构建式代码索引工具：先把代码库的符号与引用关系写入本地数据库，之后查询只读这个库，无需常驻语言服务、无需每次重新分析整个项目。支持 Go、TypeScript/JavaScript（含 `.vue` 单文件组件）、PHP 与 Python。
 
 ## 快速开始
 
@@ -26,7 +26,7 @@ codemap refs New
 codemap callers New
 ```
 
-索引默认写在项目根目录的 `.codemap/index.db`。语言会自动识别：有 `go.mod` 的按 Go 索引；有 `composer.json` 且没有 `package.json`/`tsconfig.json` 的按 PHP 索引；有 `package.json`/`tsconfig.json`/JS/TS 源文件的按 TypeScript 索引（Go 优先；混合 `composer.json` + JS/TS 清单时按 TypeScript）。需要强制指定时用 `--language go|typescript|php`。没有 `composer.json` 的 PHP 脚本项目需显式传 `--language php`。
+索引默认写在项目根目录的 `.codemap/index.db`。语言会自动识别：有 `go.mod` 的按 Go 索引；有 `pyproject.toml`/`setup.py`/`setup.cfg` 且没有 `package.json`/`tsconfig.json`/`composer.json` 的按 Python 索引；有 `composer.json` 且没有 `package.json`/`tsconfig.json` 的按 PHP 索引；有 `package.json`/`tsconfig.json`/JS/TS 源文件的按 TypeScript 索引（Go 优先；混合 `composer.json` + JS/TS 清单时按 TypeScript）。需要强制指定时用 `--language go|typescript|php|python`。没有 `composer.json` 的 PHP 脚本项目需显式传 `--language php`。
 
 ## 常用操作
 
@@ -117,7 +117,7 @@ codemap export-scip index.scip    # 导出 SCIP 格式
 |---|---|---|---|
 | `--index-path` | 指定索引数据库路径 | 文件路径 | `<root>/.codemap/index.db` |
 | `--root` | 指定工作区根目录 | 目录路径 | `.`（当前目录） |
-| `--language` | 指定索引语言；不指定时自动识别 | `go`、`typescript`、`php` | 自动识别 |
+| `--language` | 指定索引语言；不指定时自动识别 | `go`、`typescript`、`php`、`python` | 自动识别 |
 | `--json` | 以 JSON 输出结果 | 开关（无需值） | 关闭 |
 
 ### 索引参数（`codemap index`）
@@ -166,7 +166,7 @@ go build -o codemap-lsp ./cmd/codemap-lsp
 codemap-lsp --root /abs/path/to/repo
 ```
 
-- 默认自动识别项目语言，无需传 `--language`；强制指定时加 `--language go|typescript|php`。
+- 默认自动识别项目语言，无需传 `--language`；强制指定时加 `--language go|typescript|php|python`。
 - 默认常驻监听代码变更并自动更新索引；用 `--monitor=false` 关闭。
 - 数据库默认在 `<root>/.codemap/index.db`；可用 `--index-path` 指定。
 

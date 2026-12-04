@@ -164,6 +164,11 @@
       "id": "GOMEM2",
       "title": "Go ParseFile 无损优化",
       "exit_criteria": "语义等价；内存下降；CI 全绿"
+    },
+    {
+      "id": "PY",
+      "title": "Python 语言插件（P0）",
+      "exit_criteria": "符号/引用可查；依赖 BFS 与自动识别正确；CI 全绿"
     }
   ],
   "tasks": [
@@ -2749,6 +2754,28 @@
       },
       "plan_ref": "C:/Users/gientech/.codebuddy/plans/toasty-nebula-babbage-0ZcsEsD6.md",
       "files": "golang/loader.go, golang/loader_parse_test.go, docs/PERF.md"
+    },
+    {
+      "id": "PY-01",
+      "phase": "PY",
+      "title": "Python 插件 P0 实现",
+      "status": "done",
+      "depends_on": [],
+      "description": "按 docs/PYTHON_PLAN.md 实现：gotreesitter Python grammar（FactDeclarations|FactSignatures，顶层函数靠 SignatureRules）；符号 ID/包映射 pyproject；refs 精准 call query；site-packages 依赖 BFS（深度 2）；.py/.pyi 去重；StreamIndexer + 两遍扫描；增量层/manifest/monitor/自动识别同步。",
+      "acceptance_criteria": [
+        "顶层函数/类/方法/嵌套类符号可查",
+        "引用边正确",
+        "依赖 BFS 与 Imports 传播",
+        "自动识别与混合项目让位",
+        "CI 全绿"
+      ],
+      "result": {
+        "date": "2026-12-04",
+        "summary": "完成；端到端 fixture 8 符号/1 引用/1 包；依赖 BFS 命中 dep:requests 且 pyproject.deps 含之；自动识别 python",
+        "evidence": "TestPluginIndexesPythonProject / TestPyiDedup / TestLooksLikePython / TestPythonDetectionAndPackageMapping 通过；端到端 search/refs 命中"
+      },
+      "plan_ref": "docs/PYTHON_PLAN.md",
+      "files": "internal/languages/python/*, incremental/{packages,detector}.go, monitor/monitor.go, cmd/*/main.go, docs"
     }
   ]
 }
