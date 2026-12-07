@@ -20,14 +20,26 @@ type Change struct {
 	Kind string // new, modified, deleted
 }
 
+// ChangeSource is an alternative change detector (e.g. NTFS USN Journal).
+// Implementations return the same Change list as Detector.Scan.
+type ChangeSource interface {
+	Scan() ([]Change, error)
+}
+
 // Detector compares the working tree against the files table.
 type Detector struct {
-	root string
-	db   *sql.DB
+	root   string
+	db     *sql.DB
+	source ChangeSource // optional; nil means the built-in Walk detector
 }
 
 func New(root string, db *sql.DB) *Detector {
 	return &Detector{root: root, db: db}
+}
+
+// NewWithSource returns a Detector that delegates change detection to source.
+func NewWithSource(root string, db *sql.DB, source ChangeSource) *Detector {
+	return &Detector{root: root, db: db, source: source}
 }
 
 type fileRecord struct {
@@ -158,6 +170,9 @@ func excludedDir(rel string) bool {
 // Scan returns changed files. It uses a size+mtime fast path, falls back to
 // SHA-256, and uses the index-start wall clock as the high-water mark.
 func (d *Detector) Scan() ([]Change, error) {
+	if d.source != nil {
+		return d.source.Scan()
+	}
 	known := make(map[string]fileRecord)
 	rows, err := d.db.Query(`SELECT path,size,mtime_ns,content_hash FROM files`)
 	if err != nil {
@@ -285,4 +300,39 @@ func (d *Detector) Scan() ([]Change, error) {
 		return changes[i].Kind < changes[j].Kind
 	})
 	return changes, nil
+}
+
+// The following exported wrappers let the optional USN change source reuse
+// the same reconciliation rules as the Walk-based detector. They are thin
+// pass-throughs so the two detection paths cannot drift semantically.
+
+// IsIndexable reports whether an absolute path is an indexable source file.
+func IsIndexable(path string) bool { return isIndexableSource(path) }
+
+// HashFile returns the SHA-256 of a file's contents.
+func HashFile(path string) (string, error) { return hashFile(path) }
+
+// CheckManifests detects changes to manifest files (go.mod, pyproject.toml,
+// etc.) by comparing their hashes with the values recorded at index time.
+func CheckManifests(root string, db *sql.DB) []Change {
+	out := make([]Change, 0)
+	manifests := []string{
+		"go.mod", "go.work", "composer.json", "composer.lock",
+		"package-lock.json", "yarn.lock", "pnpm-lock.yaml",
+		"pyproject.toml", "setup.py", "setup.cfg", "requirements.txt",
+	}
+	for _, base := range manifests {
+		var stored string
+		_ = db.QueryRow(`SELECT value FROM metadata WHERE key=?`, "manifest_"+base).Scan(&stored)
+		if stored == "" {
+			continue
+		}
+		path := filepath.Join(root, base)
+		actual, err := hashFile(path)
+		if err != nil || stored == actual {
+			continue
+		}
+		out = append(out, Change{Path: core.NormalizePath(root, path), Kind: "modified"})
+	}
+	return out
 }

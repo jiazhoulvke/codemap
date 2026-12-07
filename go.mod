@@ -4,11 +4,14 @@ go 1.27
 
 require (
 	github.com/fsnotify/fsnotify v1.9.0
+	github.com/jimbertools/volmgmt v0.0.0-20250610130843-bba954d44c08
+	github.com/odvcencio/gotreesitter v0.58.0
 	github.com/sourcegraph/scip v0.3.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/spf13/viper v1.21.0
 	github.com/tliron/glsp v0.2.2
+	golang.org/x/text v0.44.0
 	golang.org/x/tools v0.53.0
 	google.golang.org/protobuf v1.36.6
 	modernc.org/sqlite v1.58.0
@@ -71,7 +74,6 @@ require (
 	github.com/muesli/termenv v0.16.0 // indirect
 	github.com/mwitkow/go-proto-validators v0.0.0-20180403085117-0950a7990007 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
-	github.com/odvcencio/gotreesitter v0.58.0 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.0-rc4 // indirect
 	github.com/pelletier/go-toml/v2 v2.2.4 // indirect
@@ -115,7 +117,6 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/telemetry v0.0.0-20261116191925-e77a43154acb // indirect
 	golang.org/x/term v0.48.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto v0.0.0-20220414192740-2d67ff6cf2b4 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	modernc.org/libc v1.75.6 // indirect

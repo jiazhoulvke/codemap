@@ -29,6 +29,9 @@ func newMonitorCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if cfg.USN {
+				return fmt.Errorf("--usn only applies to 'codemap index'; monitor uses fsnotify")
+			}
 			root := cfg.Root
 			if len(args) == 1 {
 				root = args[0]

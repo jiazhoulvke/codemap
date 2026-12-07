@@ -14,6 +14,7 @@ import (
 	"github.com/jiazhoulvke/codemap/internal/config"
 	"github.com/jiazhoulvke/codemap/internal/core"
 	"github.com/jiazhoulvke/codemap/internal/incremental"
+	"github.com/jiazhoulvke/codemap/internal/incremental/usn"
 	"github.com/jiazhoulvke/codemap/internal/storage"
 )
 
@@ -74,7 +75,12 @@ func RunIndex(ctx context.Context, cfg *config.Config) error {
 		return fullIndex(ctx, cfg, db)
 	}
 
-	detector := incremental.New(cfg.Root, db)
+	var detector *incremental.Detector
+	if cfg.USN {
+		detector = incremental.NewWithSource(cfg.Root, db, usn.New(cfg.Root, db))
+	} else {
+		detector = incremental.New(cfg.Root, db)
+	}
 	changes, err := detector.Scan()
 	if err != nil {
 		return err
@@ -144,6 +150,9 @@ func fullIndex(ctx context.Context, cfg *config.Config, db *sql.DB) error {
 	if err := incremental.RecordManifests(db, cfg.Root); err != nil {
 		return err
 	}
+	// Seed the USN cursor at the full-index high-water mark so the next
+	// --usn run only sees changes made after this baseline.
+	usn.SeedAfterFullIndex(cfg.Root, db)
 	return writeConfigMeta(db, currentConfig(cfg))
 }
 

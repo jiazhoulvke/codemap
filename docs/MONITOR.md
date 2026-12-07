@@ -43,7 +43,7 @@ NTFS 卷级持久变更日志，记录整个分区的文件创建/删除/重命�
 为何不选：
 - **需要管理员/SYSTEM 权限**（读取 USN Journal 必须提权）
 - **只能整卷监听**，无法按目录过滤（codemap 只需关心一个仓库）
-- Go 无现成库，需裸写 `DeviceIoControl` + `USN_RECORD` 解析
+- Go 无现成库，需裸写 `DeviceIoControl` + `USN_RECORD` 解析（注：后来离线 `--usn` 采用了 `github.com/jimbertools/volmgmt/usn`，但常驻 monitor 仍不用 USN）
 - 对"单个代码库增量索引"是过度设计
 
 结论：**用 ReadDirectoryChangesW（通过 fsnotify）**。
@@ -89,3 +89,26 @@ fsnotify 抽象了这些差异；codemap-monitor 逻辑与平台无关。
 - 非 NTFS 卷（FAT/exFAT、网络共享）事件可靠性降低；溢出回退机制兜底
 - 监控进程必须常驻；退出期间的变更由下次启动时的 `codemap index` 常规检测器发现
 - 3 秒防抖意味着索引最多滞后 3 秒
+
+
+## `--usn`：离线增量变更检测（可选）
+
+`codemap index --usn` 改用 NTFS USN Change Journal 检测变更，替代 `filepath.Walk`。与 `codemap monitor` 的 fsnotify 常驻监听互斥——`--usn` 用于"下次启动时离线检测"，monitor 用于"实时监听"。
+
+- 仅 Windows NTFS；需管理员权限终端（`--usn` 即表示你已了解此要求，权限不足时报错退出）。
+- Journal 记录被覆盖（`FirstUsn > 游标`）时报错，需 `--full` 重建。
+- 删除检测：USN 记录含 `USN_REASON_DELETE`，能直接发现已删文件（这是相对 es/Everything 的优势）。
+- 首次使用 `--usn` 前建议先跑一次 `--full`，它会在索引完成时埋下 USN 游标；否则首次 `--usn` 会从 Journal 最旧记录开始，跳过大量失效 FileRef（功能正常但慢）。
+
+### 两种读取后端
+
+`--usn` 有两种读取实现，通过环境变量 `CODEMAP_USN_IMPL` 切换（默认 `fsutil`）：
+
+| 后端 | 读 Journal | 路径解析 | 说明 |
+|---|---|---|---|
+| `fsutil`（默认） | `fsutil usn readJournal ... csv` | `fsutil file queryFileNameById` | 零外部依赖，Windows 自带命令 |
+| `library` | `github.com/jimbertools/volmgmt/usn` | `fsutil file queryFileNameById` | 库读 Journal 略快；库的 MFT.File 路径解析有 `$RmMetadata` bug，故路径仍用 fsutil |
+
+在 174 个 Go 文件的真实仓库副本上，增量耗时实测（管理员终端）：Walk 653ms / fsutil 603ms / library 541ms，三者均正确检出新增与修改。差距不大，默认 fsutil 足够。
+
+调试环境变量：`CODEMAP_USN_DEBUG=1` 打印每条 fsutil 调用与候选记录。

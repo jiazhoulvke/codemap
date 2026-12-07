@@ -34,6 +34,7 @@ type Config struct {
 	Language         string
 	LanguageExplicit bool
 	Precise          bool
+	USN              bool // use NTFS USN Journal for change detection (Windows, admin)
 }
 
 func setDefaults(v *viper.Viper) {
@@ -52,6 +53,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("dep_depth", DefaultDepDepth)
 	v.SetDefault("language", "go")
 	v.SetDefault("precise", false)
+	v.SetDefault("usn", false)
 }
 
 // LanguageOf returns the effective language name, normalizing the zero value
@@ -132,6 +134,7 @@ func Load(flags *pflag.FlagSet) (*Config, error) {
 		DepDepth:      v.GetInt("dep_depth"),
 		Language:      v.GetString("language"),
 		Precise:       v.GetBool("precise"),
+		USN:           v.GetBool("usn"),
 	}
 	// Backward compatibility: users configured `plugin: typescript` or
 	// CODEMAP_PLUGIN before the flag was renamed to --language. Honour the old
