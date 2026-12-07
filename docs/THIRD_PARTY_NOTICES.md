@@ -15,7 +15,7 @@ The following dependencies are used:
 | github.com/spf13/cobra | v1.10.2 | Apache-2.0 |
 | github.com/spf13/pflag | v1.0.10 | BSD-3-Clause |
 | github.com/spf13/viper | v1.21.0 | MIT |
-| github.com/sourcegraph/scip (optional) | latest | Apache-2.0 |
+| github.com/scip-code/scip/bindings/go/scip (optional) | v0.10.0 | Apache-2.0 |
 | github.com/odvcencio/gotreesitter | v0.58.0 | MIT |
 | gotreesitter Python grammar (bundled) | v0.58.0 | MIT |
 

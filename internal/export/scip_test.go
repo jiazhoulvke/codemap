@@ -12,7 +12,7 @@ import (
 	"github.com/jiazhoulvke/codemap/internal/export"
 	_ "github.com/jiazhoulvke/codemap/internal/languages/golang"
 	"github.com/jiazhoulvke/codemap/internal/storage"
-	"github.com/sourcegraph/scip/bindings/go/scip"
+	"github.com/scip-code/scip/bindings/go/scip"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -109,7 +109,7 @@ func TestSCIPRangesWellFormed(t *testing.T) {
 			t.Errorf("%s: PositionEncoding = %v, want UTF8", doc.RelativePath, doc.PositionEncoding)
 		}
 		for _, occ := range doc.Occurrences {
-			r := scip.NewRange(occ.Range)
+			r := scip.NewRangeUnchecked(occ.Range)
 			switch len(occ.Range) {
 			case 3:
 				singleLine++
@@ -188,7 +188,7 @@ func TestSCIPMultiLineDefinitionRange(t *testing.T) {
 			if len(occ.Range) != 4 {
 				t.Fatalf("Greeter range has %d elements, want 4: %v", len(occ.Range), occ.Range)
 			}
-			r := scip.NewRange(occ.Range)
+			r := scip.NewRangeUnchecked(occ.Range)
 			if r.Start.Line != int32(line-1) || r.Start.Character != int32(col-1) || r.End.Line != int32(endLine-1) {
 				t.Fatalf("Greeter range = %v, want start(%d,%d) endLine %d", occ.Range, line-1, col-1, endLine-1)
 			}
