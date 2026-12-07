@@ -43,7 +43,7 @@ NTFS 卷级持久变更日志，记录整个分区的文件创建/删除/重命�
 为何不选：
 - **需要管理员/SYSTEM 权限**（读取 USN Journal 必须提权）
 - **只能整卷监听**，无法按目录过滤（codemap 只需关心一个仓库）
-- Go 无现成库，需裸写 `DeviceIoControl` + `USN_RECORD` 解析（注：后来离线 `--usn` 采用了 `github.com/jimbertools/volmgmt/usn`，但常驻 monitor 仍不用 USN）
+- 需裸写 `DeviceIoControl` + `USN_RECORD` 解析（注：后来离线 `--usn` 借鉴 `github.com/jimbertools/volmgmt/usn` 的实现自己做，但常驻 monitor 仍不用 USN）
 - 对"单个代码库增量索引"是过度设计
 
 结论：**用 ReadDirectoryChangesW（通过 fsnotify）**。
@@ -100,15 +100,12 @@ fsnotify 抽象了这些差异；codemap-monitor 逻辑与平台无关。
 - 删除检测：USN 记录含 `USN_REASON_DELETE`，能直接发现已删文件（这是相对 es/Everything 的优势）。
 - 首次使用 `--usn` 前建议先跑一次 `--full`，它会在索引完成时埋下 USN 游标；否则首次 `--usn` 会从 Journal 最旧记录开始，跳过大量失效 FileRef（功能正常但慢）。
 
-### 两种读取后端
+### 实现
 
-`--usn` 有两种读取实现，通过环境变量 `CODEMAP_USN_IMPL` 切换（默认 `fsutil`）：
+- **读 Journal**：进程内 `DeviceIoControl(FSCTL_QUERY_USN_JOURNAL / FSCTL_READ_USN_JOURNAL)`，直接解析 `USN_RECORD_V2/V3` 二进制结构（格式与 `github.com/jimbertools/volmgmt/usn` 一致，代码已借鉴入本项目，见 `docs/THIRD_PARTY_NOTICES.md`）。无外部依赖、无子进程开销。
+- **FileRef → 路径**：`fsutil file queryFileNameById`（仅对预过滤后的少量相关文件调用；库的 MFT 遍历路径解析有 `$RmMetadata` bug，故不用）。
+- 预过滤：Journal 中大量系统噪声（杀毒软件 DB、临时文件）在解析路径前按文件名过滤，避免大量 fsutil 进程调用。
 
-| 后端 | 读 Journal | 路径解析 | 说明 |
-|---|---|---|---|
-| `fsutil`（默认） | `fsutil usn readJournal ... csv` | `fsutil file queryFileNameById` | 零外部依赖，Windows 自带命令 |
-| `library` | `github.com/jimbertools/volmgmt/usn` | `fsutil file queryFileNameById` | 库读 Journal 略快；库的 MFT.File 路径解析有 `$RmMetadata` bug，故路径仍用 fsutil |
-
-在 174 个 Go 文件的真实仓库副本上，增量耗时实测（管理员终端）：Walk 653ms / fsutil 603ms / library 541ms，三者均正确检出新增与修改。差距不大，默认 fsutil 足够。
+在 174 个 Go 文件的真实仓库副本上，增量耗时实测（管理员终端）：Walk 653ms / fsutil 603ms / 库读 Journal + fsutil 解析 541ms，三者均正确检出新增与修改。借鉴库代码后本项目采用第三种实现。
 
 调试环境变量：`CODEMAP_USN_DEBUG=1` 打印每条 fsutil 调用与候选记录。

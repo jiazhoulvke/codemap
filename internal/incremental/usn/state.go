@@ -6,6 +6,13 @@ import (
 	"strconv"
 )
 
+// journalState is the result of FSCTL_QUERY_USN_JOURNAL.
+type journalState struct {
+	JournalID string
+	FirstUSN  uint64
+	NextUSN   uint64
+}
+
 // state persists the USN cursor in the metadata KV table (no schema change).
 type state struct {
 	db *sql.DB

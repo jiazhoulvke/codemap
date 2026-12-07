@@ -4,13 +4,13 @@ go 1.27
 
 require (
 	github.com/fsnotify/fsnotify v1.9.0
-	github.com/jimbertools/volmgmt v0.0.0-20250610130843-bba954d44c08
 	github.com/odvcencio/gotreesitter v0.58.0
 	github.com/sourcegraph/scip v0.3.3
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	github.com/spf13/viper v1.21.0
 	github.com/tliron/glsp v0.2.2
+	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
 	golang.org/x/tools v0.53.0
 	google.golang.org/protobuf v1.36.6
@@ -114,7 +114,6 @@ require (
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.63.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/telemetry v0.0.0-20261116191925-e77a43154acb // indirect
 	golang.org/x/term v0.48.0 // indirect
 	google.golang.org/genproto v0.0.0-20220414192740-2d67ff6cf2b4 // indirect
