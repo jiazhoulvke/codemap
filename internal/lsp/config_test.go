@@ -188,3 +188,37 @@ func TestLoadConfigMixedManifestsPrefersTypeScript(t *testing.T) {
 		t.Fatalf("mixed manifests detected as %q, want typescript", cfg.Language)
 	}
 }
+
+func TestLoadConfigHoverCacheFlagOverridesEnv(t *testing.T) {
+	// Explicit flags must win over environment variables (README precedence).
+	t.Setenv("CODEMAP_HOVER_CACHE_SIZE", "999")
+	t.Setenv("CODEMAP_HOVER_CACHE_TTL", "99m")
+	cfg, err := LoadConfig(newFlagSet(t, "--hover-cache-size=17", "--hover-cache-ttl=2m"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HoverCacheSize != 17 {
+		t.Fatalf("HoverCacheSize = %d, want 17 (flag must override env)", cfg.HoverCacheSize)
+	}
+	if cfg.HoverCacheTTL != 2*time.Minute {
+		t.Fatalf("HoverCacheTTL = %v, want 2m (flag must override env)", cfg.HoverCacheTTL)
+	}
+}
+
+func TestLoadConfigHoverCacheEnvUsedWhenNoFlag(t *testing.T) {
+	t.Setenv("CODEMAP_HOVER_CACHE_SIZE", "64")
+	t.Setenv("CODEMAP_HOVER_CACHE_TTL", "10m")
+	cfg, err := LoadConfig(newFlagSet(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HoverCacheSize != 64 || cfg.HoverCacheTTL != 10*time.Minute {
+		t.Fatalf("env not applied: size=%d ttl=%v", cfg.HoverCacheSize, cfg.HoverCacheTTL)
+	}
+}
+
+func TestLoadConfigHoverCacheNegativeFlagRejected(t *testing.T) {
+	if _, err := LoadConfig(newFlagSet(t, "--hover-cache-size=-1")); err == nil {
+		t.Fatal("negative --hover-cache-size should be rejected")
+	}
+}

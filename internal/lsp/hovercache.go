@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"container/list"
+	"crypto/sha256"
 	"os"
 	"sync"
 	"time"
@@ -9,19 +10,33 @@ import (
 	"github.com/tliron/glsp/protocol_3_16"
 )
 
-// fileStamp captures the metadata used to detect whether a cached hover is
-// stale. mtime+size is the same fast sentinel used by the incremental layer.
+// fileStamp captures the state of the defining source file at the time a
+// hover was computed. A content hash is included so that edits which preserve
+// both size and mtime (possible on coarse-granality filesystems) are still
+// detected as changes.
 type fileStamp struct {
 	modTime time.Time
 	size    int64
+	hash    [sha256.Size]byte
 }
 
+// statFile reads and hashes the file in one pass. It is deliberately more
+// thorough than the incremental layer's mtime+size sentinel: hover correctness
+// requires detecting any content change, and hover is low-frequency.
 func statFile(path string) (fileStamp, bool) {
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return fileStamp{}, false
 	}
-	return fileStamp{modTime: info.ModTime(), size: info.Size()}, true
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fileStamp{}, false
+	}
+	return fileStamp{
+		modTime: info.ModTime(),
+		size:    info.Size(),
+		hash:    sha256.Sum256(data),
+	}, true
 }
 
 // hoverCacheEntry is one LRU entry.
@@ -34,19 +49,16 @@ type hoverCacheEntry struct {
 }
 
 // hoverCache is a bounded, TTL-aware LRU cache for hover results. Entries are
-// invalidated when the defining source file changes (mtime or size differs
-// from the stamp recorded at insert time).
+// invalidated when the defining source file changes or the entry expires.
 //
 // It is safe for concurrent use: LSP servers may receive overlapping requests.
 type hoverCache struct {
-	mu     sync.Mutex
-	max    int
-	ttl    time.Duration
-	now    func() time.Time // injectable in tests; defaults to time.Now
-	ll     *list.List
-	items  map[string]*list.Element
-	hits   int
-	misses int
+	mu    sync.Mutex
+	max   int
+	ttl   time.Duration
+	now   func() time.Time // injectable in tests; defaults to time.Now
+	ll    *list.List
+	items map[string]*list.Element
 }
 
 // newHoverCache returns an empty cache. max<=0 disables caching; ttl<=0 means
@@ -62,36 +74,50 @@ func newHoverCache(max int, ttl time.Duration) *hoverCache {
 }
 
 // Get returns the cached hover for key if it is still valid. The stat function
-// is called (while holding the lock) to verify the defining file is unchanged;
-// return nil/invalid from stat to treat the entry as stale.
+// is called OUTSIDE the lock (it performs file I/O) and must return the current
+// stamp of the path it receives; returning invalid makes the entry stale.
 func (c *hoverCache) Get(key string, stat func(string) (fileStamp, bool)) (*protocol.Hover, bool) {
 	if c == nil || c.max <= 0 {
 		return nil, false
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
 
+	c.mu.Lock()
 	el, ok := c.items[key]
 	if !ok {
-		c.misses++
+		c.mu.Unlock()
 		return nil, false
 	}
 	e := el.Value.(*hoverCacheEntry)
 	if c.ttl > 0 && c.now().Sub(e.born) >= c.ttl {
 		c.remove(el)
-		c.misses++
+		c.mu.Unlock()
 		return nil, false
 	}
+	c.mu.Unlock()
+
+	// File I/O happens without holding the lock so concurrent hits are not
+	// serialized behind syscalls.
 	if stat != nil {
 		stamp, valid := stat(e.file)
 		if !valid || stamp != e.stamp {
-			c.remove(el)
-			c.misses++
+			c.mu.Lock()
+			// Only remove if the entry was not replaced/removed meanwhile.
+			if current, exists := c.items[key]; exists && current == el {
+				c.remove(el)
+			}
+			c.mu.Unlock()
 			return nil, false
 		}
 	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// Re-check: another goroutine may have expired/replaced this entry while
+	// we were doing I/O.
+	if current, exists := c.items[key]; !exists || current != el {
+		return nil, false
+	}
 	c.ll.MoveToFront(el)
-	c.hits++
 	return e.value, true
 }
 
@@ -136,13 +162,4 @@ func (c *hoverCache) Clear() {
 	defer c.mu.Unlock()
 	c.ll.Init()
 	c.items = make(map[string]*list.Element)
-}
-
-func (c *hoverCache) stats() (hits, misses, entries int) {
-	if c == nil {
-		return 0, 0, 0
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.hits, c.misses, c.ll.Len()
 }
