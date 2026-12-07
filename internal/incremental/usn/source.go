@@ -31,8 +31,7 @@ func (s *Source) Scan() ([]incremental.Change, error) {
 	if volume == "" {
 		return nil, fmt.Errorf("--usn requires an absolute Windows path; got %q", s.root)
 	}
-	reader := activeReader()
-	cur, err := reader.query(volume)
+	cur, err := queryJournal(volume)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +47,7 @@ func (s *Source) Scan() ([]incremental.Change, error) {
 		return nil, fmt.Errorf("USN journal records have been overwritten; re-run with --full to rebuild")
 	}
 
-	records, err := reader.readFrom(volume, next)
+	records, err := readJournal(volume, next)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +79,7 @@ func (s *Source) Scan() ([]incremental.Change, error) {
 		}
 		dir, ok := cache[r.ParentRef]
 		if !ok {
-			dir, err = reader.resolvePath(volume, r.ParentRef)
+			dir, err = resolveParentPath(volume, r.ParentRef)
 			if err != nil {
 				if debug {
 					fmt.Fprintf(os.Stderr, "[usn debug] skip USN=%d parent %s: %v\n", r.USN, r.ParentRef, err)
@@ -100,7 +99,7 @@ func (s *Source) Scan() ([]incremental.Change, error) {
 		} else if r.isDelete() {
 			abs = filepath.Join(dir, r.FileName)
 		} else {
-			abs, err = reader.resolvePath(volume, r.FileRef)
+			abs, err = resolveParentPath(volume, r.FileRef)
 			if err != nil || abs == "" {
 				abs = filepath.Join(dir, r.FileName)
 			} else {
@@ -255,8 +254,7 @@ func SeedAfterFullIndex(root string, db *sql.DB) {
 	if volume == "" {
 		return
 	}
-	reader := activeReader()
-	cur, err := reader.query(volume)
+	cur, err := queryJournal(volume)
 	if err != nil {
 		return
 	}

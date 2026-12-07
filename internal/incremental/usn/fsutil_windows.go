@@ -2,48 +2,34 @@
 
 package usn
 
+// Journal records are read in-process via DeviceIoControl (journal_windows.go).
+// This file only resolves a FileRef to a path via fsutil queryFileNameById,
+// whose output needs locale-aware decoding.
+
 import (
 	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
-	"strconv"
 	"strings"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/transform"
 )
 
-type journalState struct {
-	JournalID    string
-	FirstUSN     uint64
-	NextUSN      uint64
-	VolumeSerial string
-}
-
-var (
-	reJournalID = regexp.MustCompile(`(?i)Usn\s*日志\s*ID\s*:\s*(0x[0-9a-f]+)`)
-	reFirstUSN  = regexp.MustCompile(`(?i)第一个\s*Usn\s*:\s*(0x[0-9a-f]+)`)
-	reNextUSN   = regexp.MustCompile(`(?i)下一个\s*Usn\s*:\s*(0x[0-9a-f]+)`)
-)
-
 // decodeFsutil converts locally-encoded fsutil output to UTF-8. On a Chinese
-// Windows the CSV reason descriptions are GBK; on English systems it is ASCII.
+// Windows the output is GBK; on English systems it is ASCII. UTF-16LE is also
+// handled (with or without BOM).
 func decodeFsutil(b []byte) string {
-	// UTF-8 BOM is already valid UTF-8.
 	if bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) {
 		return string(b[3:])
 	}
-	// fsutil writes UTF-16LE (with or without BOM) on many Chinese Windows
-	// systems. Heuristic: every other byte is NUL in ASCII-heavy output.
 	if bytes.HasPrefix(b, []byte{0xFF, 0xFE}) {
 		return decodeUTF16LE(b[2:])
 	}
 	if looksUTF16LE(b) {
 		return decodeUTF16LE(b)
 	}
-	// Try UTF-8 first; if invalid, treat as GBK.
 	if validUTF8(b) {
 		return string(b)
 	}
@@ -59,7 +45,6 @@ func looksUTF16LE(b []byte) bool {
 		return false
 	}
 	nul := 0
-	// Sample up to 64 bytes at odd indices.
 	limit := len(b)
 	if limit > 128 {
 		limit = 128
@@ -135,42 +120,6 @@ func runFsutil(args ...string) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
-func queryJournal(volume string) (*journalState, error) {
-	out, err := runFsutil("usn", "queryjournal", volume)
-	if err != nil {
-		return nil, err
-	}
-	text := decodeFsutil(out)
-	if strings.Contains(text, "不是 NTFS") || strings.Contains(strings.ToLower(text), "not an ntfs") {
-		return nil, fmt.Errorf("--usn requires an NTFS volume; %s is not NTFS", volume)
-	}
-	id := reJournalID.FindStringSubmatch(text)
-	first := reFirstUSN.FindStringSubmatch(text)
-	next := reNextUSN.FindStringSubmatch(text)
-	if id == nil || first == nil || next == nil {
-		return nil, fmt.Errorf("USN Journal not enabled on %s. Enable it with: fsutil usn createjournal m=<size> a=<delta> %s (admin required)", volume, volume)
-	}
-	parse := func(s string) uint64 {
-		v, _ := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(s), "0x"), 16, 64)
-		return v
-	}
-	return &journalState{
-		JournalID: id[1],
-		FirstUSN:  parse(first[1]),
-		NextUSN:   parse(next[1]),
-	}, nil
-}
-
-func readJournal(volume string, startUSN uint64) ([]record, error) {
-	out, err := runFsutil("usn", "readJournal", volume,
-		fmt.Sprintf("startUsn=%d", startUSN), "csv")
-	if err != nil {
-		return nil, err
-	}
-	text := decodeFsutil(out)
-	return parseCSV(strings.NewReader(text))
-}
-
 // resolveParentPath resolves a FileRef to a full path via fsutil, stripping
 // the \\?\ prefix that queryFileNameById emits.
 func resolveParentPath(volume, fileRef string) (string, error) {
@@ -179,10 +128,8 @@ func resolveParentPath(volume, fileRef string) (string, error) {
 		return "", err
 	}
 	text := strings.TrimSpace(decodeFsutil(out))
-	// Output: "此文件的随机链接名称为 \\?\C:\..." or English equivalent.
 	if idx := strings.Index(text, `\\?\`); idx >= 0 {
 		text = text[idx:]
-		// Take the first whitespace-delimited token after the prefix.
 		if end := strings.IndexAny(text, " \t\r\n"); end > 0 {
 			text = text[:end]
 		}

@@ -2788,7 +2788,7 @@
       "title": "新增 --usn 参数用 NTFS USN Journal 检测变更",
       "status": "done",
       "depends_on": [],
-      "description": "cmd/config/orchestrator 接线；USN source 双后端(fsutil默认/library通过CODEMAP_USN_IMPL切换)；Detector 加 ChangeSource；全量索引后埋 USN 游标；非NTFS/非管理员/Journal截断明确报错；预过滤避免系统噪声拖垮",
+      "description": "cmd/config/orchestrator 接线；USN source 用进程内 DeviceIoControl 读 Journal（借鉴 volmgmt 的 USN_RECORD_V2/V3 解析）+ fsutil queryFileNameById 解析路径；Detector 加 ChangeSource；全量索引后埋 USN 游标；预过滤噪声；非NTFS/非管理员/Journal截断明确报错。",
       "acceptance_criteria": [
         "增/改/删文件被检测",
         "非管理员明确报错",
@@ -2797,8 +2797,8 @@
       ],
       "result": {
         "date": "2026-12-04",
-        "summary": "完成；双后端(fsutil默认 + GitHub库library可选)；管理员终端在174文件真实库副本对比 Walk/fsutil/library 增量 653/603/541ms 均FOUND；修复 \\?\\ 前缀、失效FileRef跳过、预过滤、journal_id格式",
-        "evidence": "TestParseCSVSample 通过；compare.ps1 三方对比全FOUND；docs/MONITOR.md 记录双后端"
+        "summary": "完成；无第三方依赖；借鉴 volmgmt MIT 代码在 docs/THIRD_PARTY_NOTICES.md 致谢；管理员终端在174文件真实库副本实测增/改均检出；对比 Walk 653ms / 旧 fsutil 603ms / 库读Journal 541ms",
+        "evidence": "TestParseCSVSample 通过；compare.ps1 三方对比全FOUND；docs/MONITOR.md 记录实现"
       },
       "plan_ref": "C:/Users/gientech/.codebuddy/plans/toasty-nebula-babbage-0ZcsEsD6.md",
       "files": "internal/incremental/usn/*, detector.go, orchestrator.go, config.go, cmd/root.go, docs"
