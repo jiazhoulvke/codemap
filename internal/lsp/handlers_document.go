@@ -77,10 +77,21 @@ func (s *Server) hover(ctx *glsp.Context, params *protocol.HoverParams) (*protoc
 	if err != nil {
 		return nil, nil
 	}
-	var sig, qualified sql.NullString
+
+	stat := func(rel string) (fileStamp, bool) {
+		if rel == "" {
+			return fileStamp{}, false
+		}
+		return statFile(s.absolutePath(rel))
+	}
+	if cached, ok := s.hoverCache.Get(id, stat); ok {
+		return cached, nil
+	}
+
+	var sig, qualified, file sql.NullString
 	if err := s.db.QueryRow(
-		`SELECT signature, qualified FROM symbols WHERE symbol_id=?`, id,
-	).Scan(&sig, &qualified); err != nil {
+		`SELECT signature, qualified, file FROM symbols WHERE symbol_id=?`, id,
+	).Scan(&sig, &qualified, &file); err != nil {
 		return nil, nil
 	}
 	content := ""
@@ -96,12 +107,17 @@ func (s *Server) hover(ctx *glsp.Context, params *protocol.HoverParams) (*protoc
 	if content == "" {
 		return nil, nil
 	}
-	return &protocol.Hover{
+	hover := &protocol.Hover{
 		Contents: protocol.MarkupContent{
 			Kind:  protocol.MarkupKindMarkdown,
 			Value: content,
 		},
-	}, nil
+	}
+	stamp, ok := stat(file.String)
+	if ok {
+		s.hoverCache.Put(id, hover, file.String, stamp)
+	}
+	return hover, nil
 }
 
 func (s *Server) definition(ctx *glsp.Context, params *protocol.DefinitionParams) (any, error) {

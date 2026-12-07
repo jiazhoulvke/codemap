@@ -25,6 +25,8 @@ type Config struct {
 	AutoUpdate       bool
 	Monitor          bool
 	Debounce         time.Duration
+	HoverCacheSize   int
+	HoverCacheTTL    time.Duration
 	BuildTags        string
 	Jobs             int
 	IndexDeps        bool
@@ -40,6 +42,8 @@ func RegisterFlags(fs *pflag.FlagSet) {
 	fs.Bool("auto-update", true, "run one background incremental index update at startup")
 	fs.Bool("monitor", true, "watch the workspace and update the index automatically after code changes")
 	fs.Duration("debounce", monitor.DefaultDebounce, "quiet period before reindexing after the last file change")
+	fs.Int("hover-cache-size", 512, "maximum number of cached hover results (0 disables caching)")
+	fs.Duration("hover-cache-ttl", 5*time.Minute, "time after which a cached hover result expires (0 disables time-based expiry)")
 	fs.String("language", "go", "language to index when auto-update/monitor writes the index (go, typescript, php, python)")
 }
 
@@ -56,6 +60,8 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 	autoUpdate := true
 	watch := true
 	debounce := monitor.DefaultDebounce
+	hoverCacheSize := 512
+	hoverCacheTTL := 5 * time.Minute
 	language := base.Language
 	languageExplicit := base.LanguageExplicit
 	if fs != nil {
@@ -83,6 +89,16 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 				return nil, err
 			}
 		}
+		if f := fs.Lookup("hover-cache-size"); f != nil && f.Changed {
+			if hoverCacheSize, err = fs.GetInt("hover-cache-size"); err != nil {
+				return nil, err
+			}
+		}
+		if f := fs.Lookup("hover-cache-ttl"); f != nil && f.Changed {
+			if hoverCacheTTL, err = fs.GetDuration("hover-cache-ttl"); err != nil {
+				return nil, err
+			}
+		}
 		if f := fs.Lookup("language"); f != nil && f.Changed {
 			language, err = fs.GetString("language")
 			if err != nil {
@@ -103,6 +119,17 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 		}
 		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
 			debounce = time.Duration(n) * time.Second
+		}
+	}
+
+	if raw := os.Getenv("CODEMAP_HOVER_CACHE_SIZE"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			hoverCacheSize = n
+		}
+	}
+	if raw := os.Getenv("CODEMAP_HOVER_CACHE_TTL"); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil && d >= 0 {
+			hoverCacheTTL = d
 		}
 	}
 
@@ -129,6 +156,8 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 		AutoUpdate:       autoUpdate,
 		Monitor:          watch,
 		Debounce:         debounce,
+		HoverCacheSize:   hoverCacheSize,
+		HoverCacheTTL:    hoverCacheTTL,
 		BuildTags:        base.BuildTags,
 		Jobs:             base.Jobs,
 		IndexDeps:        base.IndexDeps,

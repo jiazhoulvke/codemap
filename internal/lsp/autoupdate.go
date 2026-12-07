@@ -87,6 +87,7 @@ func (s *Server) runAutoUpdate(ctx context.Context) {
 		s.logger.Warn("auto-update failed: %v", err)
 		return
 	}
+	s.hoverCache.Clear()
 	s.logger.Info("auto-update complete")
 }
 

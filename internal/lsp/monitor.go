@@ -52,6 +52,7 @@ func (s *Server) startMonitor() {
 					s.logger.Warn("monitor reindex failed: %v", err)
 					return
 				}
+				s.hoverCache.Clear()
 				if full {
 					s.logger.Info("monitor: index updated (full rebuild)")
 				} else {
