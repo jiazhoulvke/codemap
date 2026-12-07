@@ -35,7 +35,7 @@ Language-neutral core with four plugins: Go (full semantics via `go/types`), Typ
 - `internal/incremental` — mtime+size fast path → SHA-256 → dirty packages; high-water mark from index start time; manifest hash reconciliation; import reverse graph for pruning. Skips out-of-workspace dependency files; hashes local `replace` targets (`manifest_local_replaces` + fingerprint cache) so edits/deletions there trigger a full rebuild.
 - `internal/analyze` — orchestrates full vs incremental indexing and config metadata.
 - `internal/search` — FTS5 dual-table router (trigram for ≥3 chars, unicode61 auxiliary for 1–2), REGEXP, fzf-style fuzzy scoring, symbol resolution with ambiguity handling, implements subset matching.
-- `internal/export` — SCIP protobuf export (`sourcegraph/scip`).
+- `internal/export` — SCIP protobuf export (`github.com/scip-code/scip/bindings/go/scip`).
 - `internal/config` — viper with flag > env (`CODEMAP_*`) > `.codemap.yaml` > default. `index_deps` defaults true; `--no-index-deps=<bool>` is the explicit inverse of `--index-deps`.
 - `internal/cmd` — cobra commands: `index/monitor/status/search/refs/callers/impls/maintenance/export-scip`.
 - `internal/monitor` — fsnotify-based workspace watcher (Windows: `ReadDirectoryChangesW` with `bWatchSubtree=TRUE`, single root handle, no admin rights; NTFS USN Journal deliberately rejected — volume-wide, needs elevation). 3-second debounce; only `.go`/`go.mod`/`go.sum`/`go.work`; overflow → full rebuild; `Options.RunIndex` is injectable. Used by both `codemap monitor` and codemap-lsp's default background watcher. See `docs/MONITOR.md`.

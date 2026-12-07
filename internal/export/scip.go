@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/jiazhoulvke/codemap/internal/core"
-	"github.com/sourcegraph/scip/bindings/go/scip"
+	"github.com/scip-code/scip/bindings/go/scip"
 	"google.golang.org/protobuf/proto"
 )
 
