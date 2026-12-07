@@ -169,6 +169,11 @@
       "id": "PY",
       "title": "Python 语言插件（P0）",
       "exit_criteria": "符号/引用可查；依赖 BFS 与自动识别正确；CI 全绿"
+    },
+    {
+      "id": "USN",
+      "title": "--usn 增量检测",
+      "exit_criteria": "管理员终端下增/改/删文件能被检测到；非管理员明确报错；CI 全绿"
     }
   ],
   "tasks": [
@@ -2776,6 +2781,27 @@
       },
       "plan_ref": "docs/PYTHON_PLAN.md",
       "files": "internal/languages/python/*, incremental/{packages,detector}.go, monitor/monitor.go, cmd/*/main.go, docs"
+    },
+    {
+      "id": "USN-01",
+      "phase": "USN",
+      "title": "新增 --usn 参数用 NTFS USN Journal 检测变更",
+      "status": "done",
+      "depends_on": [],
+      "description": "cmd/config/orchestrator 接线；USN source 双后端(fsutil默认/library通过CODEMAP_USN_IMPL切换)；Detector 加 ChangeSource；全量索引后埋 USN 游标；非NTFS/非管理员/Journal截断明确报错；预过滤避免系统噪声拖垮",
+      "acceptance_criteria": [
+        "增/改/删文件被检测",
+        "非管理员明确报错",
+        "原 Walk 路径不变",
+        "CI 全绿"
+      ],
+      "result": {
+        "date": "2026-12-04",
+        "summary": "完成；双后端(fsutil默认 + GitHub库library可选)；管理员终端在174文件真实库副本对比 Walk/fsutil/library 增量 653/603/541ms 均FOUND；修复 \\?\\ 前缀、失效FileRef跳过、预过滤、journal_id格式",
+        "evidence": "TestParseCSVSample 通过；compare.ps1 三方对比全FOUND；docs/MONITOR.md 记录双后端"
+      },
+      "plan_ref": "C:/Users/gientech/.codebuddy/plans/toasty-nebula-babbage-0ZcsEsD6.md",
+      "files": "internal/incremental/usn/*, detector.go, orchestrator.go, config.go, cmd/root.go, docs"
     }
   ]
 }

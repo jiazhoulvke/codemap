@@ -33,6 +33,7 @@ func NewRootCmd() *cobra.Command {
 	f.Int("dep-depth", 10, "maximum import-graph depth for dependency indexing (0 = workspace only, 10 = default)")
 	f.String("language", "go", "language to index (go, typescript, php, python)")
 	f.Bool("precise", false, "use an external semantic engine to refine JS/TS references (requires tsserver)")
+	f.Bool("usn", false, "use NTFS USN Journal for change detection (Windows NTFS, admin required)")
 
 	root.AddCommand(
 		newStatusCmd(),
