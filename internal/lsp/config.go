@@ -64,6 +64,33 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 	hoverCacheTTL := 5 * time.Minute
 	language := base.Language
 	languageExplicit := base.LanguageExplicit
+
+	// Environment overrides the defaults; explicit flags below override env.
+	if os.Getenv("CODEMAP_AUTO_UPDATE") == "false" {
+		autoUpdate = false
+	}
+	if os.Getenv("CODEMAP_MONITOR") == "false" {
+		watch = false
+	}
+	if raw := os.Getenv("CODEMAP_DEBOUNCE"); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
+			debounce = d
+		}
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			debounce = time.Duration(n) * time.Second
+		}
+	}
+	if raw := os.Getenv("CODEMAP_HOVER_CACHE_SIZE"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			hoverCacheSize = n
+		}
+	}
+	if raw := os.Getenv("CODEMAP_HOVER_CACHE_TTL"); raw != "" {
+		if d, err := time.ParseDuration(raw); err == nil && d >= 0 {
+			hoverCacheTTL = d
+		}
+	}
+
 	if fs != nil {
 		if f := fs.Lookup("index-path"); f != nil && f.Changed {
 			indexPath = f.Value.String()
@@ -93,6 +120,9 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 			if hoverCacheSize, err = fs.GetInt("hover-cache-size"); err != nil {
 				return nil, err
 			}
+			if hoverCacheSize < 0 {
+				return nil, fmt.Errorf("lsp: --hover-cache-size must be >= 0")
+			}
 		}
 		if f := fs.Lookup("hover-cache-ttl"); f != nil && f.Changed {
 			if hoverCacheTTL, err = fs.GetDuration("hover-cache-ttl"); err != nil {
@@ -107,32 +137,6 @@ func LoadConfig(fs *pflag.FlagSet) (*Config, error) {
 			languageExplicit = true
 		}
 	}
-	if os.Getenv("CODEMAP_AUTO_UPDATE") == "false" {
-		autoUpdate = false
-	}
-	if os.Getenv("CODEMAP_MONITOR") == "false" {
-		watch = false
-	}
-	if raw := os.Getenv("CODEMAP_DEBOUNCE"); raw != "" {
-		if d, err := time.ParseDuration(raw); err == nil && d > 0 {
-			debounce = d
-		}
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
-			debounce = time.Duration(n) * time.Second
-		}
-	}
-
-	if raw := os.Getenv("CODEMAP_HOVER_CACHE_SIZE"); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
-			hoverCacheSize = n
-		}
-	}
-	if raw := os.Getenv("CODEMAP_HOVER_CACHE_TTL"); raw != "" {
-		if d, err := time.ParseDuration(raw); err == nil && d >= 0 {
-			hoverCacheTTL = d
-		}
-	}
-
 	if root == "" {
 		root = "."
 	}

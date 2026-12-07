@@ -23,6 +23,12 @@ func hoverValue(h *protocol.Hover) string {
 	return ""
 }
 
+func cacheSize(c *hoverCache) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ll.Len()
+}
+
 func TestHoverCacheLRUEviction(t *testing.T) {
 	c := newHoverCache(2, 0)
 	stamp := fileStamp{size: 1}
@@ -43,8 +49,7 @@ func TestHoverCacheLRUEviction(t *testing.T) {
 	if v, ok := c.Get("c", stat); !ok || hoverValue(v) != "c" {
 		t.Fatalf("c should be present: %q %t", hoverValue(v), ok)
 	}
-	_, _, n := c.stats()
-	if n != 2 {
+	if n := cacheSize(c); n != 2 {
 		t.Fatalf("entries = %d, want 2", n)
 	}
 }
@@ -65,8 +70,7 @@ func TestHoverCacheTTL(t *testing.T) {
 	if _, ok := c.Get("a", stat); ok {
 		t.Fatal("should expire after TTL")
 	}
-	_, _, n := c.stats()
-	if n != 0 {
+	if n := cacheSize(c); n != 0 {
 		t.Fatalf("expired entry not removed: %d", n)
 	}
 }
@@ -93,6 +97,41 @@ func TestHoverCacheFileChangeInvalidates(t *testing.T) {
 	c.Put("c", testHover("c"), "c.go", stamp)
 	if _, ok := c.Get("c", func(string) (fileStamp, bool) { return fileStamp{}, false }); ok {
 		t.Fatal("cache entry should be invalidated when file cannot be stat'ed")
+	}
+}
+
+// TestHoverCacheStatReceivesDefiningFile guards against a wiring bug where Get
+// would pass the cache key (or an empty path) to stat instead of the stored
+// defining file: every callback in the other tests ignores its argument.
+func TestHoverCacheStatReceivesDefiningFile(t *testing.T) {
+	c := newHoverCache(10, 0)
+	stamp := fileStamp{size: 1}
+	c.Put("sym-key", testHover("v"), "pkg/defining_file.go", stamp)
+	var got string
+	if _, ok := c.Get("sym-key", func(path string) (fileStamp, bool) {
+		got = path
+		return stamp, true
+	}); !ok {
+		t.Fatal("expected cache hit")
+	}
+	if got != "pkg/defining_file.go" {
+		t.Fatalf("stat received %q, want the defining file path", got)
+	}
+}
+
+// TestHoverCacheContentHashInvalidates covers the case mtime+size cannot see:
+// same size, same mtime, different content.
+func TestHoverCacheContentHashInvalidates(t *testing.T) {
+	c := newHoverCache(10, 0)
+	stamp := fileStamp{size: 100, modTime: time.Now(), hash: [32]byte{1: 1}}
+	c.Put("a", testHover("a"), "a.go", stamp)
+	changedHash := stamp
+	changedHash.hash[0] = 99
+	if _, ok := c.Get("a", func(string) (fileStamp, bool) { return changedHash, true }); ok {
+		t.Fatal("cache entry should be invalidated when content hash changes")
+	}
+	if n := cacheSize(c); n != 0 {
+		t.Fatalf("stale entry not removed: %d", n)
 	}
 }
 
@@ -135,8 +174,7 @@ func TestHoverCacheConcurrent(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
-	_, _, n := c.stats()
-	if n > 8 {
+	if n := cacheSize(c); n > 8 {
 		t.Fatalf("entries = %d, want <= 8", n)
 	}
 }
