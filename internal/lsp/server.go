@@ -20,6 +20,7 @@ type Server struct {
 	glsp          *glspserver.Server
 	logger        *Logger
 	enc           *Encoding
+	hoverCache    *hoverCache
 	mu            sync.Mutex
 	stopOnce      sync.Once
 	cancel        context.CancelFunc
@@ -37,11 +38,12 @@ func Run(cfg *Config, explicitRoot, explicitIndex bool) error {
 	// Open the database only after initialize has resolved the final root, so
 	// the connection always points at the project the editor actually opened.
 	s := &Server{
-		cfg:       cfg,
-		logger:    NewLogger(nil),
-		enc:       NewEncoding(),
-		explicitR: explicitRoot,
-		explicitI: explicitIndex,
+		cfg:        cfg,
+		logger:     NewLogger(nil),
+		enc:        NewEncoding(),
+		hoverCache: newHoverCache(cfg.HoverCacheSize, cfg.HoverCacheTTL),
+		explicitR:  explicitRoot,
+		explicitI:  explicitIndex,
 	}
 	s.handler = s.newHandler()
 	s.glsp = glspserver.NewServer(s.handler, "codemap-lsp", false)

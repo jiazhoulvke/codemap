@@ -175,6 +175,7 @@ codemap-lsp --root /abs/path/to/repo
 - 默认自动识别项目语言，无需传 `--language`；强制指定时加 `--language go|typescript|php|python`。
 - 默认常驻监听代码变更并自动更新索引；用 `--monitor=false` 关闭。
 - 数据库默认在 `<root>/.codemap/index.db`；可用 `--index-path` 指定。
+- hover 结果在内存中有 LRU 缓存：`--hover-cache-size`（默认 `512` 条，`0` 关闭）与 `--hover-cache-ttl`（默认 `5m`，`0` 表示不受时间限制）。缓存条目在定义文件发生变化（mtime 或 size 改变）或索引更新后自动失效。对应环境变量为 `CODEMAP_HOVER_CACHE_SIZE` / `CODEMAP_HOVER_CACHE_TTL`。
 
 各编辑器的配置见 [`editors/README.md`](editors/README.md)。
 
